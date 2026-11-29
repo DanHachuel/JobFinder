@@ -36,14 +36,14 @@ const STATUS_LABELS = {
   failed: 'Falha',
   blocked: 'Bloqueado',
   cancelled: 'Cancelado',
-  completed: 'ConcluÃ­do',
+  completed: 'Concluído',
   paused: 'Pausado',
   waiting_reply: 'Aguardando resposta',
-  needs_intervention: 'IntervenÃ§Ã£o manual',
+  needs_intervention: 'Intervenção manual',
   saved: 'Salva',
   discarded: 'Descartada',
   applied: 'Candidatado',
-  untested: 'NÃ£o testado',
+  untested: 'Não testado',
   inactive: 'Inativo',
   simulated: 'Simulado',
 };
@@ -55,7 +55,7 @@ export function StatusBadge({ status, simulated }) {
     <span className={`badge ${tone}`}>
       {status === 'failed' && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-red-500" />}
       {label}
-      {simulated && status !== 'dry_run' && ' Â· simulado'}
+      {simulated && status !== 'dry_run' && ' · simulado'}
     </span>
   );
 }

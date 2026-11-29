@@ -56,7 +56,7 @@ export function BarsChart({ data, color = 'rgba(99, 102, 241, 0.8)' }) {
   );
 
   if (!data.length || data.every((item) => item.value === 0)) {
-    return <p className="py-8 text-center text-xs text-gray-400 dark:text-gray-500">Sem dados no perÃ­odo.</p>;
+    return <p className="py-8 text-center text-xs text-gray-400 dark:text-gray-500">Sem dados no período.</p>;
   }
   return (
     <div className="chart-box">
@@ -82,7 +82,7 @@ export function DoughnutChart({ data }) {
   );
 
   if (!data.length || data.every((item) => item.value === 0)) {
-    return <p className="py-8 text-center text-xs text-gray-400 dark:text-gray-500">Sem dados no perÃ­odo.</p>;
+    return <p className="py-8 text-center text-xs text-gray-400 dark:text-gray-500">Sem dados no período.</p>;
   }
   return (
     <div>

@@ -31,15 +31,15 @@ A **background worker** (separate Node process) keeps the queues moving even wit
 Windows / CMD / MobaXterm:
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.19 install
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.19
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.20 install
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.20
 ```
 
 Normal terminal (Linux/Mac):
 
 ```bash
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.19 install
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.19
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.20 install
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.20
 ```
 
 `install` creates `~/.jobfinder/` (config, auth, channels, topics, posts, connections, dm-cascades, jobs, applications, resume, logs). It is safe to re-run: existing data is never overwritten.

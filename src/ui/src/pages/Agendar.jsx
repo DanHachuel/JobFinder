@@ -1,5 +1,5 @@
 ﻿/**
- * Agendar â€” LLM generation from themes (Â§5.1.1) + scheduling (Â§5.1.2).
+ * Agendar — LLM generation from themes (§5.1.1) + scheduling (§5.1.2).
  * Preview is mandatory; the scheduling queue shows progress (Zeigarnik).
  */
 import React, { useCallback, useEffect, useState } from 'react';
@@ -50,7 +50,7 @@ export default function Agendar() {
       setDraft(result.post);
       toast.success(`Texto gerado (${result.generated.provider}/${result.generated.model}, ${result.generated.chars} caracteres). Revise o preview.`);
     } catch (err) {
-      toast.error(`GeraÃ§Ã£o falhou: ${err.message}`);
+      toast.error(`Geração falhou: ${err.message}`);
     } finally {
       setGenerating(false);
     }
@@ -108,8 +108,8 @@ export default function Agendar() {
     <div className="space-y-6">
       {/* Themes */}
       <div className="card">
-        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Temas prÃ©-definidos</h3>
-        <p className="mt-1 text-xs text-gray-500">A LLM escreve o post a partir do tema e das diretrizes. Gerencie a lista em ConfiguraÃ§Ãµes â€º Temas.</p>
+        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Temas pré-definidos</h3>
+        <p className="mt-1 text-xs text-gray-500">A LLM escreve o post a partir do tema e das diretrizes. Gerencie a lista em Configurações › Temas.</p>
         <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
           {topics.map((topic) => (
             <button
@@ -131,27 +131,27 @@ export default function Agendar() {
           <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Gerar post com LLM</h3>
           <label className="label mt-4" htmlFor="topic">Tema</label>
           <select id="topic" className="input" value={topicId} onChange={(event) => setTopicId(event.target.value)}>
-            <option value="">Selecioneâ€¦</option>
+            <option value="">Selecione…</option>
             {topics.map((topic) => (
               <option key={topic.id} value={topic.id}>{topic.name}</option>
             ))}
           </select>
 
-          <label className="label mt-4" htmlFor="instructions">InstruÃ§Ãµes adicionais (opcional)</label>
+          <label className="label mt-4" htmlFor="instructions">Instruções adicionais (opcional)</label>
           <textarea
             id="instructions"
             className="input h-24 resize-y"
-            placeholder="Ex.: mencione que estou contratando para a vaga de dev sÃªnior"
+            placeholder="Ex.: mencione que estou contratando para a vaga de dev sênior"
             value={instructions}
             onChange={(event) => setInstructions(event.target.value)}
           />
 
           <button className="btn-primary mt-4" onClick={generate} disabled={generating || !topicId}>
             <Wand2 className="h-4 w-4" />
-            {generating ? 'Gerandoâ€¦' : 'Gerar e revisar'}
+            {generating ? 'Gerando…' : 'Gerar e revisar'}
           </button>
           <p className="mt-2 text-xs text-gray-400">
-            A publicaÃ§Ã£o sÃ³ acontece apÃ³s a sua aprovaÃ§Ã£o no preview. Provedor configurado em ConfiguraÃ§Ãµes â€º LLM.
+            A publicação só acontece após a sua aprovação no preview. Provedor configurado em Configurações › LLM.
           </p>
         </div>
 
@@ -164,7 +164,7 @@ export default function Agendar() {
                 {draft.text}
               </div>
               <p className="mt-2 text-xs text-gray-400">
-                {draft.text.length} caracteres Â· gerado por {draft.generatedBy?.provider ?? 'LLM'} / {draft.generatedBy?.model ?? 'â€”'}
+                {draft.text.length} caracteres · gerado por {draft.generatedBy?.provider ?? 'LLM'} / {draft.generatedBy?.model ?? '—'}
               </p>
 
               <div className="mt-4 flex flex-wrap items-end gap-2">
@@ -197,7 +197,7 @@ export default function Agendar() {
           <span className="text-xs text-gray-400">{queue.length} pendentes</span>
         </div>
         {queue.length === 0 ? (
-          <EmptyState icon={CalendarPlus} title="Nenhum agendamento" hint="Gere um post com LLM e agende a publicaÃ§Ã£o para uma data futura." />
+          <EmptyState icon={CalendarPlus} title="Nenhum agendamento" hint="Gere um post com LLM e agende a publicação para uma data futura." />
         ) : (
           <ul className="mt-4 space-y-3">
             {queue.map((post) => (
@@ -206,7 +206,7 @@ export default function Agendar() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-gray-700 dark:text-gray-300">{post.text.slice(0, 90)}</p>
                     <p className="mt-1 text-xs text-gray-400">
-                      {post.topicName ?? 'Manual'} Â· {formatDateTime(post.scheduledAt)}
+                      {post.topicName ?? 'Manual'} · {formatDateTime(post.scheduledAt)}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
@@ -222,7 +222,7 @@ export default function Agendar() {
                 <div className="mt-3">
                   <ProgressBar
                     percent={Math.max(0, Math.min(100, 100 - ((new Date(post.scheduledAt) - Date.now()) / (60 * 60 * 1000)) * 10))}
-                    label="Tempo atÃ© a publicaÃ§Ã£o"
+                    label="Tempo até a publicação"
                     showPercent={false}
                   />
                 </div>

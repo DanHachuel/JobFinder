@@ -6,6 +6,17 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.20] — 2026-11-28
+
+### Fixed
+
+- **Mojibake (encoding UTF-8) em toda a interface**: os arquivos fonte de 13 páginas/componentes da UI haviam sido regravados com o conteúdo UTF-8 interpretado como CP1252 ("Olá" gravado como "OlÃ¡", emojis quebrados). Reparação byte-a-byte (decoder CP1252 inverso, sem tocar nas edições `dark:`), build reverificada (0 mojibake nos bundles) e endurecimento do servidor.
+- **Charset explícito no Express**: `express.static` agora fixa `Content-Type: text/html; charset=utf-8` (HTML), `text/javascript; charset=utf-8` (JS/MJS) e `text/css; charset=utf-8` (CSS) via `setHeaders`; o fallback SPA (`res.sendFile`) também envia o charset. O `index.html` do Vite já declara `<meta charset="UTF-8">` (UTF-8 sem BOM) — confirmado.
+
+### Tests
+
+- Regressão de encoding no `fase1-ui-e2e.mjs`: `GET /` retorna `Content-Type` com `charset=utf-8`, HTML contém `<meta charset="UTF-8">`, HTML do fallback sem mojibake, asset estático responde e o **texto renderizado** (innerText após o login) não contém mojibake — com detector correto (Ã + byte de continuação, sem falso-positivo no Ã maiúsculo legítimo de "AÇÃO"). Suíte completa: 40 E2E + 38 keepalive + 39 fase2-worker + 32 auth + 16 serviços + 22 daemon + 40 runtime + 12 seed + 12 npx + 5 unit.
+
 ## [0.1.19] — 2026-11-28
 
 ### Added

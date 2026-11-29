@@ -1,6 +1,7 @@
 /**
- * Teste E2E da UI (Playwright) da Fase 1: login, proteção de rotas,
- * toggle de dry-run, badge Real Mode, troca de senha e logout.
+ * Teste E2E da UI (Playwright) da Fase 1: encoding UTF-8, login, proteção de
+ * rotas, toggle de dry-run, badge Real Mode, tema light/dark, troca de senha
+ * e logout.
  *
  * Uso: node scripts/manual-tests/fase1-ui-e2e.mjs
  * (o Playwright é uma dependência opcional do projeto)
@@ -51,6 +52,20 @@ await new Promise((resolve) => setTimeout(resolve, 1800));
 
 let browser;
 try {
+  console.log('\n== Encoding UTF-8 (regressao mojibake) ==');
+  const rootRes = await fetch(`${APP}/`);
+  const rootHtml = await rootRes.text();
+  const contentType = rootRes.headers.get('content-type') ?? '';
+  check('GET / responde Content-Type com charset=utf-8', /charset=utf-8/i.test(contentType), contentType);
+  check('HTML declara <meta charset="UTF-8">', /<meta charset="utf-8"\s*\/?>/i.test(rootHtml));
+  // Mojibake real: Ã (A-til) seguido de byte de continuação UTF-8 lido como
+  // Latin-1 — nunca "Ã" + letra ("ÃO" de AÇÃO é português legítimo).
+  const mojibakeInHtml = /[\u00c0-\u00df][\u0080-\u00bf]|Â§|â€|ð[\u0080-\u00bf]/.test(rootHtml);
+  check('HTML do fallback sem mojibake', !mojibakeInHtml);
+
+  const assetRes = await fetch(`${APP}/favicon.svg`);
+  check('asset estatico responde (charset implicito ok)', assetRes.status === 200, `HTTP ${assetRes.status}`);
+
   const { chromium } = await import('playwright');
   // Reuse any chromium build already on the machine (the optional Playwright
   // dependency may not match the browser cache version).
@@ -112,6 +127,11 @@ try {
     .locator('aside p', { hasText: 'dan.hachuel@gmail.com' })
     .count();
   check('sidebar mostra a conta logada', sidebarEmail > 0);
+
+  // Encoding renderizado: o texto visível não pode conter mojibake.
+  const rendered = await page.evaluate(() => document.body.innerText);
+  const mojibakeHit = [...rendered.matchAll(/[\u00c0-\u00df][\u0080-\u00bf]|Â§|â€|ð[\u0080-\u00bf]/g)].map((m) => m[0]);
+  check('texto renderizado sem mojibake', mojibakeHit.length === 0, mojibakeHit.slice(0, 5).map((h) => JSON.stringify(h)).join(' '));
 
   const dryBadge = page.locator('header span', { hasText: 'dry-run' });
   check('badge dry-run aparece no topo', (await dryBadge.count()) > 0);

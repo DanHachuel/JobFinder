@@ -50,14 +50,33 @@ export function createApp({ store, logger, config, rateLimiter, dataDir }) {
 
   // Static UI (built by Vite). In dev, the Vite server proxies /api here.
   if (fs.existsSync(UI_DIST)) {
-    app.use(express.static(UI_DIST, { index: false, maxAge: '1h' }));
+    app.use(
+      express.static(UI_DIST, {
+        index: false,
+        maxAge: '1h',
+        // UTF-8 explícito: sem isso um cliente pode interpretar o HTML como
+        // latin-1 e exibir mojibake ("Olá" -> "OlÃ¡") mesmo com a build certa.
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          } else if (filePath.endsWith('.js') || filePath.endsWith('.mjs')) {
+            res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+          } else if (filePath.endsWith('.css')) {
+            res.setHeader('Content-Type', 'text/css; charset=utf-8');
+          }
+        },
+      })
+    );
     // SPA fallback: any other GET serves index.html.
     // Express 5 EXIGE a opção `root`: um caminho absoluto "puro" falha com
     // 404 "Not Found" — foi a regressão que devolvia JSON na raiz da URL
     // enquanto os assets (servidos pelo static) funcionavam.
     app.use((req, res, next) => {
       if (req.method !== 'GET') return next();
-      res.sendFile('index.html', { root: UI_DIST });
+      res.sendFile('index.html', {
+        root: UI_DIST,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
     });
   } else {
     app.get('/', (req, res) => {

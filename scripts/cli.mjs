@@ -112,8 +112,13 @@ Opcoes:
   --version          Mostra a versão
 
 Instalação (versão canônica do npm):
-  npx --yes @danhachuel/jobfinder@${NPM_VERSION} install
-  npx --yes @danhachuel/jobfinder@${NPM_VERSION}
+  Windows / CMD / MobaXterm:
+    npx.cmd --yes --prefer-online @danhachuel/jobfinder@${NPM_VERSION} install
+    npx.cmd --yes --prefer-online @danhachuel/jobfinder@${NPM_VERSION}
+
+  Linux / Mac:
+    npx --yes --prefer-online @danhachuel/jobfinder@${NPM_VERSION} install
+    npx --yes --prefer-online @danhachuel/jobfinder@${NPM_VERSION}
 
 Recomendado no Windows (evita o EBUSY do npx, que limpa o próprio cache):
   npm install -g @danhachuel/jobfinder@latest

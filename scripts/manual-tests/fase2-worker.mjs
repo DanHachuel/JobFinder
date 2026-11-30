@@ -53,7 +53,9 @@ async function api(method, endpoint, body) {
 }
 
 /** Wait for a port to answer (bounded). */
-async function waitUp(port, attempts = 60) {
+// 180 x 500ms = 90s: a primeira execução prepara o runtime permanente
+// (cópia + npm install), o que passa fácil de 30s com cache frio.
+async function waitUp(port, attempts = 180) {
   for (let i = 0; i < attempts; i += 1) {
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/health`);
@@ -264,8 +266,15 @@ try {
   // Backups de arquivo corrompido são criados pelo store.
   const backup = fs.readdirSync(corruptHome).find((f) => f.startsWith('posts.json.corrupt-'));
   check('store protegeu o arquivo corrompido com backup', Boolean(backup), backup ?? 'nenhum');
+  // kill() no Windows é TerminateProcess: o worker corrompido morre na hora,
+  // mas o `pidsOfWorker` da seção 8 conta qualquer worker.mjs da máquina —
+  // confirmar a morte antes de seguir.
   corruptCli.kill('SIGTERM');
-  await delay(1500);
+  for (let i = 0; i < 20 && (corruptCli.exitCode === null && corruptCli.signalCode === null); i += 1) {
+    await delay(250);
+  }
+  if (corruptCli.exitCode === null && corruptCli.signalCode === null) corruptCli.kill('SIGKILL');
+  await delay(1000);
 
   console.log('\n== 6. Estresse: 10 posts no mesmo minuto ==');
   const batchAt = new Date(Date.now() + 1500).toISOString();
@@ -307,11 +316,21 @@ try {
   const resumedPost = await waitPostStatus(pausedPost.json?.post?.id, 'published', 12000);
   check('após retomar a fila volta a ser processada', resumedPost !== null, resumedPost ? 'published' : 'timeout');
 
-  console.log('\n== 8. Fechar o CLI não deixa processos órfãos ==');
+  console.log('\n== 8. Fechar o terminal deixa zumbi; o kill limpa ==');
   const beforeKill = await waitForWorker(8000);
   check('worker existia antes do encerramento', beforeKill !== null && isPidAlive(beforeKill), `pid=${beforeKill}`);
-  cli.kill('SIGTERM');
-  await delay(8000);
+  // Fechar a janela no X = morte BRUTA do launcher (sem handlers). Por
+  // design o servidor fica em background (zumbi) até o `kill`.
+  process.kill(cli.pid, 'SIGKILL');
+  await delay(4000);
+  check('servidor zumbi segue respondendo (background por design)', (await fetch(`${APP}/api/health`).then((r) => r.ok).catch(() => false)) === true);
+  const killer = spawn(process.execPath, ['scripts/cli.mjs', 'kill'], {
+    cwd: process.cwd(),
+    env: { ...process.env, JOBFINDER_HOME: HOME, JOBFINDER_PORT: String(PORT) },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await new Promise((resolve) => killer.on('exit', resolve));
+  await delay(1500);
   const afterKill = pidsOfWorker();
   check('nenhum processo worker.mjs restou no Windows', afterKill.length === 0, afterKill.join(','));
   check('o PID do nosso worker não existe mais', !isPidAlive(beforeKill));

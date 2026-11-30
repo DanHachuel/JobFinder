@@ -31,15 +31,15 @@ A **background worker** (separate Node process) keeps the queues moving even wit
 Windows / CMD / MobaXterm:
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.20 install
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.20
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.21 install
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.21
 ```
 
 Normal terminal (Linux/Mac):
 
 ```bash
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.20 install
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.20
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.21 install
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.21
 ```
 
 `install` creates `~/.jobfinder/` (config, auth, channels, topics, posts, connections, dm-cascades, jobs, applications, resume, logs). It is safe to re-run: existing data is never overwritten.
@@ -82,62 +82,81 @@ Alternative: create the account directly in `~/.jobfinder/auth.json` (see the `u
 ### Useful flags
 
 ```bash
-node scripts/cli.mjs                        # daemon (padrão): background, terminal livre
+node scripts/cli.mjs                        # FOREGROUND (padrão): trava o terminal, logs na tela
+node scripts/cli.mjs start                  # alias do padrão
 node scripts/cli.mjs --port 3031            # porta customizada
 node scripts/cli.mjs --data-dir .           # diretório de dados customizado
 node scripts/cli.mjs --dry-run              # força o modo dry-run
-node scripts/cli.mjs --foreground           # prende ao terminal (depuração)
-node scripts/cli.mjs stop                   # encerra o daemon
+node scripts/cli.mjs kill                   # encerra TUDO (servidor + worker) e libera a porta
+node scripts/cli.mjs --version              # versão
+```
+
+### Como encerrar
+
+| Situação | Comando |
+|---|---|
+| Parada normal | **Ctrl+C** no terminal — mata o servidor e o worker e devolve o prompt |
+| Janela fechada no "X" (app em background) | `node scripts/cli.mjs kill` (ou `npx ... kill`) — mata a árvore de processos e libera a porta |
+
+> Fechar a janela no "X" **deixa o app rodando** em background por design — o
+> servidor fica vivo até o `kill` (ou o próximo `start`, que substitui a
+> instância anterior). O PID do servidor fica em `~/.jobfinder/jobfinder.pid`.
 node scripts/cli.mjs --version              # versão
 ```
 
 ## Rodando como Serviço (Windows/Linux)
 
-Desde a **0.1.17** o JobFinder usa **runtime permanente + daemon** (a mesma arquitetura do `@danhachuel/pandanews`):
+Desde a **0.1.21** o JobFinder usa **runtime permanente + foreground** (a mesma arquitetura do `@danhachuel/pandanews` 0.6.x):
 
 1. **Runtime permanente** — o código do servidor é copiado para `~/.jobfinder/runtime` e as dependências de produção são instaladas lá dentro. O Express **nunca** sobe de dentro do cache do `npx`, que é o que causava o `EBUSY` no Windows (o npx renomeia/limpa o cache enquanto um processo vivo segura arquivos ali).
-2. **Daemon** — o servidor sobe destacado (`detached`, `windowsHide`) com o log em `~/.jobfinder/jobfinder.log`. O terminal volta ao prompt e pode ser fechado sem derrubar o app.
-3. **Lock de instância** — `~/.jobfinder/jobfinder.pid` registra PID/porta/versão. `stop` encerra por PID (`taskkill /PID /T`) e pelo dono da porta. Antes de subir, o launcher mata a instância anterior, então nunca há dois servidores brigando pela mesma porta.
+2. **Foreground inquebrável** — o launcher prende o terminal com uma âncora de 24 h (`setInterval` sem `unref`) e o servidor sobe como filho. O terminal **não volta ao prompt** até você encerrar. Os logs aparecem na tela.
+3. **Ctrl+C encerra tudo** — `SIGINT`/`SIGTERM`/`SIGBREAK` matam a árvore de processos (servidor + worker, via `taskkill /F /T` no Windows), limpam o lock e saem com código 0.
+4. **Janela fechada no "X" = zumbi por design** — o servidor fica em background (console próprio) e continua respondendo até o `jobfinder kill`. É o comportamento do PandaNews: fechar o terminal não derruba o app.
+5. **Lock de instância** — `~/.jobfinder/jobfinder.pid` registra o PID do servidor e do launcher. `kill` encerra por ambos e pelo dono da porta (rede de segurança). Antes de subir, o launcher também mata a instância anterior, então nunca há dois servidores brigando pela mesma porta.
 
-O daemon é o **comportamento padrão**: `npx @danhachuel/jobfinder` (ou `jobfinder start`) já sobe em background e devolve o prompt.
+O foreground é o **comportamento padrão**: `npx @danhachuel/jobfinder` (ou `jobfinder start`) sobe e fica preso ao terminal.
 
-### 1. Daemon padrão (recomendado)
+### 1. Foreground (padrão)
 
 ```bash
-npx --yes @danhachuel/jobfinder@0.1.17                 # sobe em background
-npx --yes @danhachuel/jobfinder@0.1.17 --port 4050     # porta customizada
-npx --yes @danhachuel/jobfinder@0.1.17 stop            # encerra
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.21           # Windows/CMD/MobaXterm
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.21 --port 4050   # porta customizada
+node scripts/cli.mjs start --port 4242                               # direto do repo
 ```
-
-> **Dica (Windows/npx):** se você já rodou uma versão antiga antes, use
-> `npx --yes --prefer-online @danhachuel/jobfinder@latest`. Sem o
-> `--prefer-online` o npx pode reaproveitar um bucket de cache antigo (com uma
-> versão defasada do CLI) em vez de baixar a latest. Instalação global
-> (`npm install -g @danhachuel/jobfinder@latest`) não tem esse problema.
 
 Saída típica:
 
 ```
-Preparando o runtime permanente (~/.jobfinder/runtime) - o servidor não roda mais do cache do npx...
+Preparando o runtime permanente (~/.jobfinder/runtime) — o servidor não roda mais do cache do npx...
 Runtime pronto em C:\Users\voce\.jobfinder\runtime
- Iniciando o JobFinder em background (porta 4040)...
- Log: C:\Users\voce\.jobfinder\jobfinder.log
-JobFinder iniciado em background (PID: 12345). Acesse http://127.0.0.1:4040
-Para encerrar: npx --yes @danhachuel/jobfinder@0.1.17 stop
+ JobFinder v0.1.21 (npm: 0.1.21) — LinkedIn automation platform
+ URL      : http://127.0.0.1:4040
+ Ctrl+C encerra (janela fechada no X deixa o servidor em background — use "kill").
+
+[jobfinder] JobFinder v0.1.21 (npm 0.1.21) listening on http://127.0.0.1:4040
+[jobfinder] DRY-RUN mode: no real LinkedIn actions will be sent.
 ```
 
-### 2. Foreground — `--foreground` (depuração)
-
-Sobe o servidor do runtime preso a este terminal, com a saída encaminhada. `Ctrl+C` encerra a árvore de processos. Use para diagnosticar; se o terminal fechar, o app morre.
+### 2. Encerrar
 
 ```bash
-npx --yes @danhachuel/jobfinder@0.1.17 --foreground
-node scripts/cli.mjs --foreground --port 4040
+# Parada normal (no terminal onde o app roda): Ctrl+C
+
+# Se fechou a janela no X (app em background) — em qualquer terminal:
+node scripts/cli.mjs kill
+npx --yes @danhachuel/jobfinder@0.1.21 kill
 ```
+
+O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`) e ainda confere o dono da porta. Se nada estiver rodando, responde `O JobFinder já está parado.`
+
+> **Dica (Windows/npx):** use sempre `--prefer-online`. Sem ele o npx pode
+> reaproveitar um bucket de cache antigo (com uma versão defasada do CLI) em
+> vez de baixar a versão pedida. Instalação global
+> (`npm install -g @danhachuel/jobfinder@0.1.21`) não tem esse problema.
 
 ### 3. Script nativo do Windows — `scripts\start-windows.ps1`
 
-Duplo clique ou PowerShell: detecta porta em uso, dispara o CLI (que prepara o runtime e sobe o daemon), confere o `/api/health` e informa PID, runtime e log.
+Duplo clique ou PowerShell: detecta porta em uso, dispara o CLI (que prepara o runtime e sobe o servidor em foreground), confere o `/api/health` e informa PID, runtime e log.
 
 ```powershell
 .\scripts\start-windows.ps1                       # versão latest do npm
@@ -162,8 +181,7 @@ npm run pm2:stop             # para
 
 | Forma | Sobrevive ao terminal? | Logs | Uso |
 |---|---|---|---|
-| Daemon (padrão) | sim | `~/.jobfinder/jobfinder.log` | servidor local, o caso comum |
-| `--foreground` | não | no terminal | depuração rápida |
+| **Foreground (padrão)** | sim (zumbi até o `kill`) | no terminal | servidor local, o caso comum |
 | `start-windows.ps1` | sim | `~/.jobfinder/jobfinder.log` | Windows, duplo clique |
 | PM2 | sim (reinicia) | `pm2 logs` | serviço de longo prazo |
 ## Screenshots
@@ -186,7 +204,7 @@ npm run pm2:stop             # para
 ├── resume.json          # parsed resume
 ├── worker-state.json    # background worker: heartbeat, fila ativa, últimas ações
 ├── worker-control.json  # estado desejado do worker (running | paused)
-├── jobfinder.log        # log do daemon (stdout/stderr do servidor)
+├── jobfinder.log        # log do servidor quando destacado (start-windows.ps1 / PM2)
 ├── jobfinder.pid        # lock da instância: PID, porta, versão
 ├── runtime/             # RUNTIME PERMANENTE: código do servidor + node_modules
 └── logs/YYYY-MM-DD.jsonl
@@ -212,8 +230,8 @@ node scripts/manual-tests/fase1-ui-e2e.mjs             # UI (Playwright): login,
 node scripts/manual-tests/fase2-worker.mjs             # worker: spawn, filas, limite de DMs, órfãos, estresse
 node scripts/manual-tests/fase3-seed-env.mjs           # segurança: seed por env, nenhuma credencial exposta
 node scripts/manual-tests/fase4-npx-start.mjs          # npx/cwd estranho: versão correta, processo vivo, HTTP 200
-node scripts/manual-tests/fase5-daemon.mjs             # daemon: runtime, PID, log, stop, sem duplicar
-node scripts/manual-tests/fase6-runtime-daemon.mjs     # runtime permanente: daemon do runtime, lock, worker
+node scripts/manual-tests/fase5-foreground-kill.mjs    # foreground, kill, zumbi do X
+node scripts/manual-tests/fase6-runtime.mjs            # runtime permanente: lock, worker, kill
 node scripts/manual-tests/startup-keepalive.mjs        # runtime: boot, unhandledRejection, EPIPE, sinais
 node --test tests/*.js                                # contratos/concorrência/UI (stubs por enquanto)
 ```

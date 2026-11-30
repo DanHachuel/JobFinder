@@ -63,6 +63,17 @@ function getStatus(port, urlPath) {
 const SHARED_HOME = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jobfinder-keepalive-')), 'data');
 // Diretório dos arquivos de injeção (preloads) das seções de falha.
 const PRELOAD_DIR = path.join(SHARED_HOME, 'preloads');
+
+/** Home/preload isolados por cenário (contract-test-guard: worker vivo de
+ * um cenário não pode bloquear o boot de outro via anotherWorkerOwnsState). */
+function localHome(tag) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `jobfinder-keepalive-${tag}-`));
+  return path.join(dir, 'data');
+}
+function localTmp(tag) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), `jobfinder-keepalive-${tag}-`));
+}
+
 fs.mkdirSync(PRELOAD_DIR, { recursive: true });
 
 const dead = (child) => child.exitCode !== null || child.signalCode !== null;
@@ -272,9 +283,9 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
 // 7) worker direto: rejection injetada -> worker-error.log + processo vivo
 {
   console.log('\n== worker direto: rejection injetada e log em arquivo ==');
-  const home = SHARED_HOME;
+  const home = localHome('wrej');
   ensureDataDir(home); // o worker exige o skeleton (como o launcher faz)
-  const tmp = PRELOAD_DIR;
+  const tmp = localTmp('wrej');
   const fault = path.join(tmp, 'fault.cjs');
   fs.writeFileSync(fault, "setTimeout(() => { Promise.reject(new Error('fault-injection: worker rejection')); }, 1200);\n");
   const worker = spawn(process.execPath, [path.join(ROOT, 'src', 'server', 'worker.mjs')], {
@@ -303,7 +314,7 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
 // 8) worker direto: stdout/stderr quebrados (EPIPE) -> worker segue vivo
 {
   console.log('\n== worker direto: EPIPE nos pipes ==');
-  const home = SHARED_HOME;
+  const home = localHome('wepipe');
   ensureDataDir(home); // o worker exige o skeleton (como o launcher faz)
   const worker = spawn(process.execPath, [path.join(ROOT, 'src', 'server', 'worker.mjs')], {
     cwd: ROOT,
@@ -334,9 +345,9 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
 //    escrita é tentada de novo no próximo tick/heartbeat.
 {
   console.log('\n== worker direto: EPERM no rename (arquivo travado) ==');
-  const home = SHARED_HOME;
+  const home = localHome('wperm');
   ensureDataDir(home);
-    const tmp = PRELOAD_DIR;
+  const tmp = localTmp('wperm');
   const sabotage = path.join(tmp, 'eperm.cjs');
   fs.writeFileSync(
     sabotage,

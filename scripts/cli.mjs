@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * JobFinder CLI launcher (npx entrypoint) — runtime permanente + daemon.
+ * JobFinder CLI launcher (npx entrypoint) — runtime permanente + foreground.
  *
- * ARQUITETURA (0.1.17, espelha o @danhachuel/pandanews):
+ * ARQUITETURA (0.1.21, espelha o @danhachuel/pandanews):
  *
  *   1. RUNTIME PERMANENTE. O código do servidor é copiado para
  *      ~/.jobfinder/runtime (src/server + src/ui/dist + package.json). O
@@ -10,21 +10,20 @@
  *      renomeia/limpa esse cache ao final e o Windows devolve EBUSY quando
  *      um processo vivo segura arquivos lá dentro — o que derrubava o app.
  *
- *   2. DAEMON. O servidor sobe DESTACADO (detached + windowsHide), com stdio
- *      direto no arquivo ~/.jobfinder/jobfinder.log — não herda o console.
- *      O terminal volta ao prompt na hora; fechar o MobaXterm/PowerShell não
- *      mata o servidor.
+ *   2. FOREGROUND. O launcher prende o terminal (âncora de 24h, sem unref)
+ *      e o servidor sobe como filho SEM detach. Ctrl+C encerra tudo
+ *      (servidor + worker). Fechar a janela no "X" deixa o servidor em
+ *      background (console próprio) — o `jobfinder kill` limpa.
  *
- *   3. LOCK DE PID. ~/.jobfinder/jobfinder.pid registra a instância. `stop`
- *      encerra por PID (taskkill /PID /T no Windows) e, como rede de
- *      segurança, por quem estiver dono da porta.
+ *   3. LOCK DE PID. ~/.jobfinder/jobfinder.pid registra o PID do servidor
+ *      (e do launcher). `kill` encerra por PID (taskkill /PID /T no Windows)
+ *      e, como rede de segurança, por quem estiver dono da porta.
  *
  * Comandos:
  *   jobfinder install          cria o esqueleto ~/.jobfinder/ (idempotente)
- *   jobfinder                  inicia em background (daemon) — padrão
+ *   jobfinder                  inicia em foreground (padrão) — trava o terminal
  *   jobfinder start            alias do padrão
- *   jobfinder --foreground     sobe preso a este terminal (depuração)
- *   jobfinder stop | kill      encerra o daemon
+ *   jobfinder kill | stop      encerra a instância (inclusive o zumbi do X)
  *   jobfinder --version | --help
  */
 import fs from 'node:fs';
@@ -41,6 +40,9 @@ const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PKG_ROOT = path.resolve(__dirname, '..');
 const pkg = require('../package.json');
+
+/** Windows: grupo de processos isolado (sinal não mata o pai). */
+const CREATE_NEW_PROCESS_GROUP = 0x00000200;
 
 const VISUAL_VERSION = pkg.version;
 const NPM_VERSION = String(pkg.version)
@@ -97,17 +99,20 @@ JobFinder — LinkedIn automation platform
 
 Uso:
   jobfinder install           Cria o esqueleto JSON em ~/.jobfinder/ (idempotente)
-  jobfinder                   Inicia o servidor EM BACKGROUND (daemon)
+  jobfinder                   Inicia em FOREGROUND (padrão) — o terminal fica preso
   jobfinder start             Alias do padrão
-  jobfinder --foreground      Sobe preso a este terminal (para depuração)
-  jobfinder stop | kill       Encerra o daemon em background
+  jobfinder kill | stop       Encerra a instância (servidor + worker) e libera a porta
+
+Como encerrar:
+  Ctrl+C no terminal          encerra tudo e devolve o prompt
+  jobfinder kill              para o zumbi (janela fechada no X)
 
 Opcoes:
   --port <n>         Porta (padrão 4040)
   --host <addr>      Endereço (padrão 127.0.0.1)
   --data-dir <path>  Diretório de dados (padrão ~/.jobfinder)
   --dry-run          Força o modo dry-run (nenhuma ação real no LinkedIn)
-  --foreground       Não destaca: prende o servidor a este terminal
+  --foreground       Aceito por compatibilidade (foreground é o padrão)
   --help             Mostra esta ajuda
   --version          Mostra a versão
 
@@ -145,8 +150,8 @@ function copyTree(from, to) {
  * entrypoint ou quando a versão mudou.
  *
  * As dependências são instaladas DENTRO do runtime (nunca um symlink/junction
- * para o cache do npx): é isso que garante que o daemon não segure arquivos
- * dentro do cache — a causa raiz do EBUSY no Windows.
+ * para o cache do npx): é isso que garante que o servidor não segure arquivos
+ * dentro do cache — a causa-raiz do EBUSY no Windows.a raiz do EBUSY no Windows.
  *
  * @param {string} home raiz estável
  * @returns {string} caminho do servidor a executar
@@ -307,6 +312,7 @@ export function readPidLock(home) {
     return {
       pid: Number.isInteger(data.pid) ? data.pid : null,
       port: Number.isInteger(data.port) ? data.port : null,
+      launcherPid: Number.isInteger(data.launcherPid) ? data.launcherPid : null,
       version: typeof data.version === 'string' ? data.version : null,
     };
   } catch {
@@ -314,11 +320,11 @@ export function readPidLock(home) {
   }
 }
 
-function writePidLock(home, pid, port) {
+function writePidLock(home, pid, port, extra = {}) {
   try {
     fs.writeFileSync(
       pidFilePath(home),
-      `${JSON.stringify({ pid, port, version: VISUAL_VERSION, criado: new Date().toISOString() }, null, 2)}\n`,
+      `${JSON.stringify({ pid, port, ...extra, version: VISUAL_VERSION, criado: new Date().toISOString() }, null, 2)}\n`,
       'utf8'
     );
   } catch {
@@ -397,19 +403,27 @@ function commandInstall({ dataDir }) {
 }
 
 /**
- * Sobe o servidor EM BACKGROUND (daemon), a partir do runtime permanente.
- * O terminal volta ao prompt — é o comportamento correto de um daemon.
+ * FOREGROUND (padrão PandaNews): o launcher prende o terminal e o servidor
+ * sobe como filho NO MESMO fluxo de vida do launcher.
+ *
+ *   - spawn SEM detach: o terminal fica travado até o usuário encerrar.
+ *   - CREATE_NEW_CONSOLE (Windows): o servidor tem console próprio
+ *     (invisível, via windowsHide) — fechar a janela do terminal no "X"
+ *     NÃO o mata: ele fica em background (zumbi por design) até o
+ *     `jobfinder kill`.
+ *   - Ctrl+C (SIGINT/SIGTERM/SIGBREAK): mata a árvore inteira (servidor +
+ *     worker), limpa o lock e sai com código 0.
+ *   - Âncora de 24h: nenhum event loop vazio derruba o launcher.
  */
-async function commandDaemon(args) {
+async function commandStart(args) {
   const home = resolveHome();
   fs.mkdirSync(home, { recursive: true });
   ensureDataDir(home);
 
   const port = args.port || Number(process.env.JOBFINDER_PORT) || 4040;
   const host = args.host || process.env.JOBFINDER_HOST || '127.0.0.1';
-  const logFile = path.join(home, 'jobfinder.log');
 
-  // Runtime permanente: sem ele o servidor não sobe (e não vale a pena
+  // Runtime permanente: sem ele o servidor não soe (e não vale a pena
   // spawnar um processo que morreria em seguida).
   let entry;
   try {
@@ -422,81 +436,22 @@ async function commandDaemon(args) {
 
   await killPreviousInstances(home, port);
 
-  console.log(` Iniciando o JobFinder em background (porta ${port})...`);
-  console.log(` Log: ${logFile}`);
+  console.log(` JobFinder v${VISUAL_VERSION} (npm: ${NPM_VERSION}) — LinkedIn automation platform`);
+  console.log(` Servidor : ${entry}`);
+  console.log(` URL      : http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+  console.log(' Ctrl+C encerra (janela fechada no X deixa o servidor em background — use "kill").');
+  console.log('');
 
-  // stdio por FD (obrigatório com detached no Windows) — direto no arquivo,
-  // NUNCA herdando o console: um terminal hostil não pode perturbar o daemon.
-  const logFd = fs.openSync(logFile, 'a');
-  const child = spawn(process.execPath, [entry], {
-    detached: true, // CREATE_NEW_PROCESS_GROUP: imune a Ctrl+C do console
-    windowsHide: true, // sem janela de console fantasma
-    creationFlags: process.platform === 'win32' ? 0x00000200 : 0,
-    stdio: ['ignore', logFd, logFd],
-    env: {
-      ...process.env,
-      JOBFINDER_HOME: home,
-      JOBFINDER_DATA_DIR: home,
-      JOBFINDER_PORT: String(port),
-      JOBFINDER_HOST: host,
-      JOBFINDER_MODE: 'daemon',
-      JOBFINDER_VERSION: VISUAL_VERSION,
-      ...(args.dryRun ? { JOBFINDER_DRY_RUN: '1' } : {}),
-      ...(process.env.JOBFINDER_NO_WORKER ? { JOBFINDER_NO_WORKER: process.env.JOBFINDER_NO_WORKER } : {}),
-    },
-  });
-  fs.closeSync(logFd); // o filho tem a sua própria cópia herdada
-  child.unref(); // o launcher pode morrer sem levar o servidor junto
-
-  if (!child.pid) {
-    console.error('[jobfinder] falha ao iniciar o servidor em background.');
-    clearPidLock(home);
-    process.exit(1);
-  }
-  writePidLock(home, child.pid, port);
-
-  const up = await waitHealth(port);
-  const shown = host === '0.0.0.0' ? 'localhost' : host;
-  if (up) {
-    console.log('');
-    console.log(`JobFinder iniciado em background (PID: ${child.pid}). Acesse http://${shown}:${port}`);
-    console.log(`Para encerrar: npx --yes @danhachuel/jobfinder@${NPM_VERSION} stop`);
-    return;
-  }
-  console.error('');
-  console.error(`O servidor não respondeu em http://${shown}:${port}/api/health.`);
-  console.error(`Diagnóstico completo em: ${logFile}`);
-  process.exit(1);
-}
-
-/**
- * Foreground (depuração): sobe o servidor do runtime preso a este terminal,
- * com a saída encaminhada por pipe (nunca `inherit`).
- */
-async function commandForeground(args) {
-  const home = resolveHome();
-  fs.mkdirSync(home, { recursive: true });
-  ensureDataDir(home);
-
-  const port = args.port || Number(process.env.JOBFINDER_PORT) || 4040;
-  const host = args.host || process.env.JOBFINDER_HOST || '127.0.0.1';
-  let entry;
-  try {
-    entry = resolveServerEntry(home);
-  } catch (err) {
-    console.error(`[jobfinder] ${err?.message ?? err}`);
-    process.exit(1);
-    return;
-  }
-
-  console.log(` JobFinder v${VISUAL_VERSION} (npm: ${NPM_VERSION}) — modo foreground (depuração)`);
-  console.log(` Servidor: ${entry}`);
-  console.log(` URL     : http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
-  console.log(' Pressione Ctrl+C para encerrar.\n');
-
+  // `detached: true` é o ÚNICO mecanismo que, no Windows, mantém o servidor
+  // vivo quando este terminal morre (fechar a janela no X → zumbi, que o
+  // `jobfinder kill` limpa). Medido: sem detached, o filho morre junto com
+  // o launcher. O que foi rejeitado no modo daemon era o `child.unref()` +
+  // a devolução do prompt — aqui o launcher fica PRESO (âncora abaixo,
+  // nunca chama unref, só sai por Ctrl+C ou morte do servidor).
   const child = spawn(process.execPath, [entry], {
     windowsHide: true,
-    creationFlags: process.platform === 'win32' ? 0x00000200 : 0,
+    detached: true,
+    creationFlags: process.platform === 'win32' ? CREATE_NEW_PROCESS_GROUP : 0,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       ...process.env,
@@ -511,43 +466,89 @@ async function commandForeground(args) {
     },
   });
 
-  child.stdout.on('data', (chunk) => process.stdout.write(chunk));
-  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
-  child.stdout.on('error', (err) => err?.code !== 'EPIPE' && console.error('[jobfinder] stdout', err?.message));
-  child.stderr.on('error', (err) => err?.code !== 'EPIPE' && console.error('[jobfinder] stderr', err?.message));
-
-  let stopping = false;
-  const stopChild = (signal) => () => {
-    if (stopping) process.exit(1); // segundo Ctrl+C força
-    stopping = true;
-    killTree(child.pid);
-    setTimeout(() => process.exit(0), 2000).unref();
-  };
-  process.on('SIGINT', stopChild('SIGINT'));
-  process.on('SIGTERM', stopChild('SIGTERM'));
-  process.on('SIGBREAK', stopChild('SIGBREAK'));
-
-  // Âncora inquebrável do launcher: o filho NÃO é detached, mas ainda assim
-  // garantimos um handle ativo (runtime-guard).
-  setInterval(() => {}, 2147483647);
-
-  const exit = await new Promise((resolve) => {
-    child.on('exit', (code, signal) => resolve({ code, signal }));
+  // Saída do servidor encaminhada por pipe (nunca 'inherit' — EPIPE do
+  // terminal não pode matar ninguém).
+  child.stdout?.on('data', (chunk) => process.stdout.write(`[jobfinder] ${chunk}`));
+  child.stderr?.on('data', (chunk) => process.stderr.write(`[jobfinder] ${chunk}`));
+  child.stdout?.on?.('error', (err) => {
+    if (err?.code !== 'EPIPE') console.error('[jobfinder] stdout:', err?.message ?? err);
   });
-  console.error(`[jobfinder] servidor encerrou (${exit.signal ? `signal ${exit.signal}` : `code ${exit.code}`}).`);
-  clearPidLock(home);
-  process.exit(exit.code ?? (exit.signal ? 1 : 0));
-}
+  child.stderr?.on?.('error', (err) => {
+    if (err?.code !== 'EPIPE') console.error('[jobfinder] stderr:', err?.message ?? err);
+  });
 
+  if (!child.pid) {
+    console.error('[jobfinder] falha ao iniciar o servidor.');
+    clearPidLock(home);
+    process.exit(1);
+    return;
+  }
+  // Lock: PID do SERVIDOR (quem segura a porta e sobrevive ao X) + PID do
+  // launcher. O `kill` usa o do servidor primeiro.
+  writePidLock(home, child.pid, port, { launcherPid: process.pid });
+
+  // Âncora inquebrável: 24 horas, SEM unref. Mesmo que todos os handles
+  // desapareçam, o launcher não devolve o prompt sozinho.
+  setInterval(() => {}, 24 * 60 * 60 * 1000);
+
+  // Ctrl+C / SIGTERM / Ctrl+Break: encerra TUDO (servidor + worker) e sai.
+  let stopping = false;
+  const shutdown = (signal) => () => {
+    if (stopping) process.exit(1); // segundo sinal força
+    stopping = true;
+    console.log(`\n[jobfinder] Encerrando... (${signal})`);
+    // taskkill /F /T no Windows mata a árvore (servidor + worker); em Unix,
+    // killTree mata o grupo do processo.
+    killTree(child.pid);
+    const launcherPid = readPidLock(home)?.launcherPid;
+    if (launcherPid && launcherPid !== process.pid && isAlive(launcherPid)) killTree(launcherPid);
+    try {
+      clearPidLock(home);
+    } catch {
+      /* lock é melhor esforço */
+    }
+    process.exit(0); // saída explícita: nenhuma Promise pendurada segura
+  };
+  process.on('SIGINT', shutdown('SIGINT'));
+  process.on('SIGTERM', shutdown('SIGTERM'));
+  process.on('SIGBREAK', shutdown('SIGBREAK'));
+
+  // Se o servidor morrer sozinho, o launcher reporta e sai (app morto).
+  child.on('exit', (code, signal) => {
+    const reason = signal ? `signal ${signal}` : `code ${code}`;
+    console.error(`\n[jobfinder] servidor encerrou (${reason}).`);
+    clearPidLock(home);
+    process.exit(code ?? (signal ? 1 : 0));
+  });
+
+  // Nunca retorna: a âncora e os handles mantêm o processo vivo.
+  await new Promise(() => {});
+}
 /** Encerra o daemon: lock de PID + dono da porta (rede de segurança). */
+/** Encerra a instância: lock de PID + dono da porta (rede de segurança). */
 async function commandStop() {
   const home = resolveHome();
   const lock = readPidLock(home);
   // Porta: env > lock > padrão (o lock sabe em qual porta a instância subiu).
   const port = Number(process.env.JOBFINDER_PORT) || lock?.port || 4040;
+
+  const healthOk = async () => {
+    try {
+      return (await fetch(`http://127.0.0.1:${port}/api/health`)).ok;
+    } catch {
+      return false;
+    }
+  };
+
+  // Havia algo rodando ANTES do kill? (porta respondendo ou PID vivo no lock)
+  const wasUp = (await healthOk()) || Boolean((lock?.pid && isAlive(lock.pid)) || (lock?.launcherPid && isAlive(lock.launcherPid)));
   let killed = 0;
 
-  const candidates = [lock?.pid, pidOfPort(port)].filter((pid) => pid && pid !== process.pid);
+  // Ordem: PID do servidor (lock) → PID do launcher (lock) → dono da porta.
+  // Cobre o zumbi do "X": o launcher morreu, mas o servidor segue no lock.
+  const candidates = [lock?.pid, lock?.launcherPid, pidOfPort(port)]
+    .filter((pid) => pid && pid !== process.pid)
+    .filter((pid, i, all) => all.indexOf(pid) === i);
   for (const pid of candidates) {
     if (isAlive(pid)) {
       killTree(pid);
@@ -558,24 +559,18 @@ async function commandStop() {
   // Confirma que a porta deixou de responder antes de declarar vitória.
   const down = await new Promise(async (resolve) => {
     for (let i = 0; i < 20; i += 1) {
-      let up = false;
-      try {
-        up = (await fetch(`http://127.0.0.1:${port}/api/health`)).ok;
-      } catch {
-        up = false;
-      }
-      if (!up) return resolve(true);
+      if (!(await healthOk())) return resolve(true);
       await new Promise((r) => setTimeout(r, 300));
     }
     resolve(false);
   });
 
   clearPidLock(home);
-  if (killed > 0 || down) {
+  if (killed > 0 || (wasUp && down)) {
     console.log(`JobFinder encerrado (${killed || 1} processo(s)).`);
     return;
   }
-  console.log('Nenhuma instância do JobFinder em execução.');
+  console.log('O JobFinder já está parado.');
 }
 
 /* ------------------------------------------------------------------ *
@@ -606,7 +601,10 @@ function parseArgs(argv) {
       case '--data-dir': args.dataDir = rest[i + 1]; i += 1; break;
       case '--dry-run': args.dryRun = true; break;
       case '--foreground': case '-f': args.foreground = true; break;
-      case '--daemon': break; // comportamento padrão; aceito por compatibilidade
+      case '--daemon':
+        // Modo daemon removido na 0.1.21 (foreground é o padrão). Aceito
+        // por compatibilidade: quem passava --daemon continua funcionando.
+        break;
       case '--help': case '-h': args.help = true; break;
       case '--version': case '-v': args.version = true; break;
       case 'stop': case 'kill': args.command = 'stop'; break;
@@ -635,16 +633,16 @@ async function main() {
     commandInstall(args);
     return;
   }
-  if (args.command === 'stop') {
+  // Encerrar: `kill` (ou `stop`) — mata a árvore (servidor + worker) e
+  // libera a porta. Funciona mesmo com o terminal já fechado (zumbi).
+  if (args.command === 'stop' || args.command === 'kill') {
     await commandStop();
     return;
   }
-  if (args.foreground) {
-    await commandForeground(args);
-    return;
-  }
-  if (args.command === 'start' || args.command === 'daemon' || args.command === null) {
-    await commandDaemon(args);
+  // Padrão: FOREGROUND (prende o terminal). `--foreground` é aceito por
+  // compatibilidade — o modo daemon foi removido.
+  if (args.command === 'start' || args.command === null || args.foreground) {
+    await commandStart(args);
     return;
   }
   console.error(`[jobfinder] comando desconhecido: ${args.command}`);

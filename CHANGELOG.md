@@ -6,6 +6,30 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.21] — 2026-11-30
+
+### Changed
+
+- **Arquitetura de execução idêntica ao PandaNews (foreground + kill)**: o modo **daemon foi removido**. O launcher agora sobe o servidor em **foreground** e **prende o terminal** — âncora de 24 h (`setInterval` sem `unref`) que nenhum event loop vazio derruba. Os logs do servidor são encaminhados ao terminal com prefixo `[jobfinder]`.
+- **Ctrl+C encerra tudo**: `SIGINT`/`SIGTERM`/`SIGBREAK` matam a árvore inteira (servidor + worker via `taskkill /F /T` no Windows), limpam o `jobfinder.pid` e saem com código 0 — sem erros de "pipe quebrado" (EPIPE silenciado).
+- **Fechar a janela no "X" mantém o app rodando** (zumbi por design): o servidor tem console próprio e sobrevive ao fechamento do terminal, respondendo HTTP 200 até o `jobfinder kill`.
+
+### Added
+
+- **Comando `jobfinder kill`** (alias de `stop`): lê o lock (`pid` do servidor + `launcherPid`), mata a árvore e ainda confere o dono da porta como rede de segurança. Sem instância, responde `O JobFinder já está parado.` (corrigido: antes anunciava "encerrado" porque a checagem de "porta fora" interpretava a porta já parada como sucesso).
+- Lock `jobfinder.pid` agora registra também o `launcherPid`; README com a tabela "Como encerrar" (Ctrl+C vs `kill`).
+
+### Fixed
+
+- `startup-keepalive.mjs`: cenários de worker direto isolados (home/preload próprios). Com o zumbi, o worker vivo de um cenário segurava o heartbeat do home compartilhado e o `anotherWorkerOwnsState` rejeitava o worker do cenário seguinte (exit 0). Volta a valer a regra de isolamento do `contract-test-guard`.
+- `fase2-worker.mjs`: `waitUp` com 90 s de tolerância (a primeira execução prepara o runtime permanente com npm install) e o item de encerramento reescrito para o comportamento real (X → zumbi → `kill` limpa).
+
+### Tests
+
+- `fase5-daemon.mjs` → **`fase5-foreground-kill.mjs`** (20 checks): foreground prende o terminal, lock com servidor+launcher, kill encerra tudo e limpa, "já está parado" sem instância, **zumbi sobrevive à morte brutal do launcher** e o `kill` o limpa.
+- `fase6-runtime-daemon.mjs` → **`fase6-runtime.mjs`** (22 checks): runtime permanente (cópia, `.version`, node_modules dentro, UI buildada), lock, worker pelo servidor, logs no terminal, kill encerra servidor+worker, reexecução substitui a instância.
+- Suíte completa: 38 keepalive + 40 fase2 + 32 auth + 16 serviços + 40 E2E + 20 fase5 + 22 fase6 + 12 npx + 12 seed + 5 unit.
+
 ## [0.1.20] — 2026-11-28
 
 ### Fixed

@@ -264,9 +264,11 @@ export function killTree(pid) {
   if (!isAlive(pid)) return;
   try {
     if (process.platform === 'win32') {
+      // SEM `detached` em spawnSync: no Windows ele isola o filho em outra
+      // sessão e o stdout deixa de voltar pelo pipe (forense da 0.1.22 — a
+      // varredura do kill lia string vazia e não matava nada).
       spawnSync('taskkill', ['/pid', String(pid), '/f', '/t'], {
         windowsHide: true, // CREATE_NO_WINDOW — sem tela preta
-        detached: true, // grupo isolado, imune a Ctrl+C do console
         stdio: 'ignore', // taskkill não escreve no terminal
       });
     } else {
@@ -287,7 +289,6 @@ function pidOfPort(port) {
   try {
     const result = spawnSync('netstat', ['-ano'], {
       windowsHide: true,
-      detached: true,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     if (result.status !== 0 || !result.stdout) return null;
@@ -302,6 +303,94 @@ function pidOfPort(port) {
     /* netstat indisponível — seguimos sem a rede de segurança */
   }
   return null;
+}
+
+/**
+ * PIDs de processos node rodando o JobFinder (worker/servidor/launcher),
+ * varridos pela LINHA DE COMANDO — o único lugar onde o caminho do runtime
+ * (ou do antigo cache do npx) ainda aparece depois que o lock some.
+ *
+ * É a rede que o lock de PID não cobre: processos órfãos de execuções
+ * anteriores (o caso forense da 0.1.22: worker do cache do npx, 9 h a
+ * 113% de CPU) ficam fora do lock e fora da porta — mas seguem queimando
+ * CPU. Este kill os encontra e os mata com a árvore inteira.
+ *
+ * Deliberadamente NÃO usado no killPreviousInstances (start): a linha de
+ * comando não carrega o data dir, então a varredura não distingue homes
+ * diferentes — no start o lock + a porta + o EOF no pipe do worker já
+ * resolvem a instância anterior. O kill explícito é agressivo por design.
+ */
+function jobfinderProcessPids() {
+  const found = new Set();
+  // Entrypoint nosso — absoluto OU relativo. O spawn do servidor usa
+  // caminho absoluto (runtime); rodadas manuais/testes usam
+  // `node src/server/worker.mjs` (relativo, sem "jobfinder" na linha —
+  // esses também são alvo). O limite `[\\/ ]` admite a barra forward do
+  // spawn e o espaço que separa o binário do argumento. Falso positivo
+  // não casa: wrappers npm/npx (`npm-cli.js`) e as suítes
+  // (`.../manual-tests/fase2-worker.mjs`) não têm nosso entrypoint.
+  const isOurs = (cmdline) =>
+    /(?:^|[\\/ ])src[\\/ ]server[\\/ ](?:worker|index)\.mjs(?:$|[\\/ ])/i.test(cmdline) ||
+    /(?:^|[\\/ ])scripts[\\/ ]cli\.mjs(?:$|[\\/ ])/i.test(cmdline) ||
+    (/jobfinder/i.test(cmdline) &&
+      /(?:^|[\\/ ])(?:worker\.mjs|index\.mjs|cli\.mjs)(?:$|[\\/ ])/i.test(cmdline));
+  if (process.platform === 'win32') {
+    try {
+      // SEM `detached` em spawnSync: no Windows ele isola o filho em outra
+      // sessão e o stdout deixa de voltar pelo pipe (forense da 0.1.22 —
+      // com detached a varredura lia string vazia e o kill não matava nada).
+      const result = spawnSync(
+        'powershell',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-NoLogo',
+          '-Command',
+          'Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" | ForEach-Object { "$($_.ProcessId)|$($_.CommandLine)" }',
+        ],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' }
+      );
+      for (const line of (result.stdout ?? '').toString().split(/\r?\n/)) {
+        const [pidRaw, ...cmdlineParts] = line.trim().split('|');
+        const pid = Number(pidRaw);
+        if (Number.isInteger(pid) && pid > 0 && isOurs(cmdlineParts.join('|'))) found.add(pid);
+      }
+    } catch {
+      /* powershell indisponível: o lock + a porta seguem como rede */
+    }
+  } else {
+    try {
+      for (const dirent of fs.readdirSync('/proc', { withFileTypes: true })) {
+        if (!/^\d+$/.test(dirent.name)) continue;
+        try {
+          const cmdline = fs.readFileSync(path.join('/proc', dirent.name, 'cmdline'), 'utf8').replace(/\0/g, ' ');
+          if (isOurs(cmdline)) found.add(Number(dirent.name));
+        } catch {
+          /* processo morreu entre a listagem e a leitura */
+        }
+      }
+    } catch {
+      /* /proc indisponível: o lock + a porta seguem como rede */
+    }
+  }
+  found.delete(process.pid); // o kill precisa sobreviver para reportar
+  return [...found];
+}
+
+/**
+ * Mata todo processo node do JobFinder encontrado pela linha de comando
+ * (órfãos de execuções anteriores, worker do cache do npx).
+ * @returns {number} quantos processos foram mortos
+ */
+function killStrayJobfinderProcesses() {
+  let killed = 0;
+  for (const pid of jobfinderProcessPids()) {
+    if (isAlive(pid)) {
+      killTree(pid);
+      killed += 1;
+    }
+  }
+  return killed;
 }
 
 /** Lê o lock de PID (corrompido nunca impede o arranque). */
@@ -500,6 +589,9 @@ async function commandStart(args) {
     // taskkill /F /T no Windows mata a árvore (servidor + worker); em Unix,
     // killTree mata o grupo do processo.
     killTree(child.pid);
+    // Órfãos de execuções anteriores (cache do npx) não estão na nossa
+    // árvore: a varredura por linha de comando os pega também.
+    killStrayJobfinderProcesses();
     const launcherPid = readPidLock(home)?.launcherPid;
     if (launcherPid && launcherPid !== process.pid && isAlive(launcherPid)) killTree(launcherPid);
     try {
@@ -555,6 +647,10 @@ async function commandStop() {
       killed += 1;
     }
   }
+  // Rede final (0.1.22): varredura por linha de comando — mata QUALQUER
+  // node do JobFinder, inclusive órfãos de execuções anteriores (o worker
+  // do cache do npx, 9 h a 113% de CPU, que o lock nunca enxergou).
+  killed += killStrayJobfinderProcesses();
 
   // Confirma que a porta deixou de responder antes de declarar vitória.
   const down = await new Promise(async (resolve) => {

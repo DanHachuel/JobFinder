@@ -40,6 +40,29 @@ export class Logger {
     return entry;
   }
 
+  /**
+   * Append that never blocks the event loop. The sync `write` stays for the
+   * API path (request handlers), but the background worker must not spend
+   * its hot path in fs.appendFileSync (the 113% CPU forensic case) — its
+   * ticks and heartbeats use this variant through infoAsync/warnAsync.
+   */
+  async writeAsync(level, module, message, data = {}) {
+    const entry = {
+      ts: new Date().toISOString(),
+      level,
+      module,
+      message,
+      ...(Object.keys(data).length ? { data: redact(data) } : {}),
+    };
+    try {
+      await fs.promises.mkdir(path.dirname(this.file()), { recursive: true });
+      await fs.promises.appendFile(this.file(), `${JSON.stringify(entry)}\n`, 'utf8');
+    } catch (err) {
+      console.error('[jobfinder:logger] failed to append log:', err.message);
+    }
+    return entry;
+  }
+
   info(module, message, data) {
     return this.write('info', module, message, data);
   }
@@ -50,6 +73,18 @@ export class Logger {
 
   error(module, message, data) {
     return this.write('error', module, message, data);
+  }
+
+  infoAsync(module, message, data) {
+    return this.writeAsync('info', module, message, data);
+  }
+
+  warnAsync(module, message, data) {
+    return this.writeAsync('warn', module, message, data);
+  }
+
+  errorAsync(module, message, data) {
+    return this.writeAsync('error', module, message, data);
   }
 
   /** Most recent entries of a given day (newest first). */

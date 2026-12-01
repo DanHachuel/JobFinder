@@ -26,6 +26,9 @@ export const DATA_FILES = [
   'resume.json',
   'worker-state.json',
   'worker-control.json',
+  // Liveness append-only do worker (linha por batida de 5 s, sem tmp/rename).
+  // Dado auxiliar de log — o estado JSON continua exclusivamente no store.
+  'worker-heartbeat.jsonl',
 ];
 
 /** Default configuration written to config.json on first run. */

@@ -180,7 +180,16 @@ export async function start() {
   const startWorker = () => {
     // JOBFINDER_TAKEOVER: o servidor acabou de subir — heartbeat velha de pid
     // reciclado não pode bloquear este spawn.
-    worker = spawnWorker({ env: { JOBFINDER_DATA_DIR: dataDir, JOBFINDER_TAKEOVER: '1' } });
+    // A resolução do entry recusa o cache do npx (0.1.22): a falha NÃO pode
+    // derrubar o servidor — registra e o restart tenta de novo em 3 s.
+    let spawned;
+    try {
+      spawned = spawnWorker({ env: { JOBFINDER_DATA_DIR: dataDir, JOBFINDER_TAKEOVER: '1' } });
+    } catch (err) {
+      logger.error('worker', 'falha ao resolver o worker do runtime', { message: err?.message ?? String(err) });
+      return;
+    }
+    worker = spawned;
     worker.on('exit', (code, signal) => {
       const reason = signal ? `signal ${signal}` : `code ${code}`;
       logger.warn('worker', `worker encerrou (${reason})`, { restarts: workerRestarts });

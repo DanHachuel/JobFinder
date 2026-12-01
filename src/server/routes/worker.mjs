@@ -17,7 +17,6 @@ import { runWorkerPass } from '../services/workers.mjs';
 import { spawnWorker } from '../workerRuntime.mjs';
 import {
   readWorkerControl,
-  readWorkerState,
   isWorkerAlive,
   workerStatusView,
   defaultWorkerControl,
@@ -45,7 +44,9 @@ export function workerRoutes({ store, logger, config, rateLimiter }) {
         (current) => ({ ...defaultWorkerControl(), ...(current ?? {}), desired: 'running', requestedAt: new Date().toISOString(), requestedBy: req.user?.email ?? null }),
         {}
       );
-      const alive = isWorkerAlive(readWorkerState(store));
+      // Liveness vem do heartbeat (worker-heartbeat.jsonl); um worker
+      // spawnado do cache do npx não existe mais desde a 0.1.22.
+      const alive = isWorkerAlive(store);
       let spawned = false;
       if (!alive) {
         try {

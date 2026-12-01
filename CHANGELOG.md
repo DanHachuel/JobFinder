@@ -6,6 +6,35 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.22] — 2026-12-01
+
+**Fix(Critical): CPU leak no worker (backoff + I/O assíncrono), execução isolada do runtime e correção da árvore de kill.**
+
+Caso forense: um `worker.mjs` órfão rodou 9 h a 113% de CPU — nascido do cache temporário do npx, com loop fixo de 30 s, reescrita atômica do estado a cada 5 s e nenhum mecanismo que o matasse quando o pai morreu.
+
+### Fixed
+
+- **Fix(Critical): CPU leak no worker** — intervalo dinâmico com backoff exponencial: 30 s → 60 s → 2 min → 4 min → … → teto de 15 min, ativado após 3 ticks seguidos sem trabalho (`posts=0`, `sent=0`); qualquer item processado ou retomada pela UI/API volta ao intervalo base. Com a fila vazia o worker fica em ~0% de CPU em vez de polling quente.
+- **Fix(Critical): I/O do worker 100% assíncrono nos loops** — zero `fs.writeFileSync`/`appendFileSync`/`patchStateSync` em caminhos de tick/heartbeat. O batimento de 5 s deixou de reescrever o `worker-state.json` inteiro (tmp + rename síncronos) e passou a anexar **uma linha** em `worker-heartbeat.jsonl` via `fs.promises.appendFile`; o estado JSON completo só é escrito no tick, sempre pelo `JsonStore` (atômico). `Logger` ganhou `writeAsync` (`infoAsync`/`warnAsync`/`errorAsync`) para o worker logar sem travar o event loop.
+- **Fix(Critical): execução isolada do runtime** — `resolveWorkerEntry` (workerRuntime.mjs) resolve o worker **obrigatoriamente** para `~/.jobfinder/runtime/src/server/worker.mjs` quando o runtime existe; se o código estiver rodando de dentro do cache do npx (`_npx/`), o entry local é **recusado** com erro explícito em vez de usado como fallback. O `cwd` do spawn passou a ser a raiz do próprio código executado (nunca o cwd do terminal sob npx).
+- **Fix(Critical): auto-encerramento do worker** — além do EOF no pipe do supervisor, o worker confere `process.ppid` e o `JOBFINDER_SUPERVISOR_PID` declarado por quem o spawnou a cada heartbeat/tick: só `ESRCH` (pid inexistente) encerra o processo; qualquer outra resposta do SO (`EPERM` & cia.) continua contando como “vivo” (sem suicídio indevido). Pai morto → `process.exit(0)` imediato.
+- **Fix(Critical): árvore de kill** — `jobfinder kill` (e o Ctrl+C do launcher) varrem a linha de comando de todo `node.exe` com caminho contendo `jobfinder` (worker/index/cli) e matam a árvore inteira com `taskkill /F /T /PID` (Windows via `Get-CimInstance`; `/proc/*/cmdline` no Unix). Órfãos de execuções anteriores — inclusive o worker nascido no cache do npx, que não aparece no lock nem na porta — são eliminados; o processo do próprio `kill` é preservado. Bug encontrado na investigação: `detached: true` em `spawnSync` no Windows isola o filho em outra sessão e **zera o stdout capturado** — removido dos `spawnSync` do launcher (killTree, netstat, varredura).
+
+### Changed
+
+- **Liveness do worker em `worker-heartbeat.jsonl`** (append-only, criado pelo bootstrap): `GET /api/worker/status` e a detecção de “outro worker vivo” leem o último batimento; instalações antigas (só `worker-state.json`) seguem compatíveis via fallback de `heartbeatAt`.
+- `worker-state.json` publica `intervalMs` (intervalo REAL do próximo tick, agora dinâmico) e `idle`; `workerStatusView` expõe `idle` (vivo, mas aguardando no intervalo longo por fila vazia).
+
+### Added
+
+- `src/server/workerBackoff.mjs` — política pura do intervalo (sem I/O), compartilhada pelo worker e pelos testes.
+- `tests/test_worker_controls.js` — 11 verificações de comportamento: backoff (base nos 2 primeiros ticks ociosos, dobra a partir do 3º, teto de 15 min, reset com trabalho), `resolveWorkerEntry` (runtime > pacote; cache `_npx` recusado sem runtime e nunca usado com runtime), heartbeat append-only (última linha válida, linha rasgada, arquivo ausente) e liveness do worker migrado da versão anterior.
+
+### Tests
+
+- Suíte completa verde com as mudanças: 16 unit (node:test) + 32 fase1-auth + 16 fase1-services + 40 fase1-ui-e2e + 38 startup-keepalive (EPERM/EPIPE/rejection/restart do worker) + 40 fase2-worker (inclui “nenhum worker.mjs restou” após o kill) + 20 fase5-foreground-kill + 22 fase6-runtime.
+- Smoke do worker em home temporário: fila vazia levou o intervalo de 4 s → 8 s → 16 s com `idle=true`; post agendado zerou o streak (4 s) e publicou; SIGTERM encerrou o processo.
+
 ## [0.1.21] — 2026-11-30
 
 ### Changed

@@ -18,7 +18,7 @@
 
 Everything is driven from a React dashboard at `http://localhost:4040` — metric cards, Chart.js charts, progress and quota bars, toasts.
 
-A **background worker** (separate Node process) keeps the queues moving even with the browser closed: scheduled posts are published and DM cascades advance on their own, always respecting the daily limits and the dry-run flag.
+A **background worker** (separate Node process, sempre spawnado do runtime permanente `~/.jobfinder/runtime` — nunca do cache do npx) keeps the queues moving even with the browser closed: scheduled posts are published and DM cascades advance on their own, always respecting the daily limits and the dry-run flag. With an empty queue the worker applies exponential backoff (30 s → 60 s → 2 min → … → 15 min cap) and idles at ~0% CPU; any real work — or resuming it from the UI — snaps the interval back to 30 s.
 
 ## Requirements
 
@@ -31,7 +31,7 @@ A **background worker** (separate Node process) keeps the queues moving even wit
 Windows / CMD / MobaXterm:
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.21 install
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.22 install
 npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.21
 ```
 
@@ -119,8 +119,8 @@ O foreground é o **comportamento padrão**: `npx @danhachuel/jobfinder` (ou `jo
 ### 1. Foreground (padrão)
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.21           # Windows/CMD/MobaXterm
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.21 --port 4050   # porta customizada
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.22           # Windows/CMD/MobaXterm
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.22 --port 4050   # porta customizada
 node scripts/cli.mjs start --port 4242                               # direto do repo
 ```
 
@@ -144,15 +144,15 @@ Runtime pronto em C:\Users\voce\.jobfinder\runtime
 
 # Se fechou a janela no X (app em background) — em qualquer terminal:
 node scripts/cli.mjs kill
-npx --yes @danhachuel/jobfinder@0.1.21 kill
+npx --yes @danhachuel/jobfinder@0.1.22 kill
 ```
 
-O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`) e ainda confere o dono da porta. Se nada estiver rodando, responde `O JobFinder já está parado.`
+O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`), confere o dono da porta **e** varre a linha de comando de todo `node.exe` com caminho contendo `jobfinder` — eliminando inclusive órfãos de execuções anteriores (o worker que nasceu no cache do npx não aparece no lock nem na porta). Se nada estiver rodando, responde `O JobFinder já está parado.`
 
 > **Dica (Windows/npx):** use sempre `--prefer-online`. Sem ele o npx pode
 > reaproveitar um bucket de cache antigo (com uma versão defasada do CLI) em
 > vez de baixar a versão pedida. Instalação global
-> (`npm install -g @danhachuel/jobfinder@0.1.21`) não tem esse problema.
+> (`npm install -g @danhachuel/jobfinder@0.1.22`) não tem esse problema.
 
 ### 3. Script nativo do Windows — `scripts\start-windows.ps1`
 
@@ -202,7 +202,8 @@ npm run pm2:stop             # para
 ├── jobs.json            # saved/discarded jobs + match scores
 ├── applications.json    # applications + reports
 ├── resume.json          # parsed resume
-├── worker-state.json    # background worker: heartbeat, fila ativa, últimas ações
+├── worker-state.json    # background worker: intervalo/próximo tick, fila ativa, últimas ações
+├── worker-heartbeat.jsonl  # liveness do worker (uma linha append-only por batida de 5 s)
 ├── worker-control.json  # estado desejado do worker (running | paused)
 ├── jobfinder.log        # log do servidor quando destacado (start-windows.ps1 / PM2)
 ├── jobfinder.pid        # lock da instância: PID, porta, versão
@@ -228,6 +229,7 @@ node scripts/manual-tests/fase1-auth-dryrun.mjs        # API: login, sessão, to
 node scripts/manual-tests/fase1-dryrun-services.mjs    # API: flag dry-run aplicada a postagens/convites/DMs
 node scripts/manual-tests/fase1-ui-e2e.mjs             # UI (Playwright): login, badges, configurações, logout
 node scripts/manual-tests/fase2-worker.mjs             # worker: spawn, filas, limite de DMs, órfãos, estresse
+node --test tests/test_worker_controls.js              # backoff do worker, entry do runtime, heartbeat
 node scripts/manual-tests/fase3-seed-env.mjs           # segurança: seed por env, nenhuma credencial exposta
 node scripts/manual-tests/fase4-npx-start.mjs          # npx/cwd estranho: versão correta, processo vivo, HTTP 200
 node scripts/manual-tests/fase5-foreground-kill.mjs    # foreground, kill, zumbi do X

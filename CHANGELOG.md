@@ -6,6 +6,16 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.23] — 2026-12-02
+
+### Added
+
+- **Formato obrigatório de entrega (regra 8 do `AGENTS.md`)**: todo relatório de release deve terminar com a seção **"Comandos de instalação"** (`npx.cmd --yes --prefer-online @danhachuel/jobfinder@latest` no Windows/CMD/MobaXterm e `npx --yes --prefer-online @danhachuel/jobfinder@latest` no Linux/Mac, ambos com o subcomando `install`). Registro do incidente de processo: a 0.1.22 foi publicada sem os comandos no relatório e com poluição de escopo (logs de ferramentas de agentes de terceiros) — a regra agora é explícita e proíbe misturar esses logs no relatório do produto, que trata exclusivamente do JobFinder.
+
+### Fixed
+
+- **Flake das suítes `fase1-auth-dryrun` e `fase1-dryrun-services`**: a espera de boot era um `sleep` fixo de 1.5 s; em cold start (antivírus/disco) o servidor não estava de pé e a suíte caía inteira com `TypeError: fetch failed` — sem que o produto estivesse quebrado. Substituída por espera determinística (`waitHealth`: polling do `/health` até 100 × 300 ms), conforme a regra 7 do `contract-test-guard` ("flakiness é bug"). Revalidadas isoladas: 32/32 e 16/16.
+
 ## [0.1.22] — 2026-12-01
 
 **Fix(Critical): CPU leak no worker (backoff + I/O assíncrono), execução isolada do runtime e correção da árvore de kill.**

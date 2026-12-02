@@ -27,6 +27,25 @@ async function waitPortFree(port) {
   }
 }
 
+/**
+ * Espera DETERMINÍSTICA pelo boot (contrato do contract-test-guard 7):
+ * o /health responder 200. Substitui o sleep fixo de 1.5 s, que falhava
+ * em cold start (antivírus/disco lento) — a suíte inteira caía com
+ * "fetch failed" sem que o produto estivesse quebrado.
+ */
+async function waitHealth(port, attempts = 100, intervalMs = 300) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/api/health`);
+      if (res.ok) return true;
+    } catch {
+      /* ainda subindo */
+    }
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  return false;
+}
+
 function check(name, condition, extra = '') {
   if (condition) {
     passed += 1;
@@ -67,7 +86,7 @@ server.stdout.on('data', (d) => process.stdout.write(`  [server] ${d}`));
 server.stderr.on('data', (d) => process.stdout.write(`  [server:err] ${d}`));
 
 await waitPortFree(PORT);
-await new Promise((resolve) => setTimeout(resolve, 1500));
+await waitHealth(PORT);
 
 try {
   console.log('\n== 1. Acesso sem sessão ==');

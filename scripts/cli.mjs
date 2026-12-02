@@ -146,12 +146,14 @@ function copyTree(from, to) {
 
 /**
  * RUNTIME PERMANENTE: copia src/server + src/ui/dist para ~/.jobfinder/runtime
- * e instala lá as dependências de produção. Só repovoa quando falta o
- * entrypoint ou quando a versão mudou.
+ * e instala lá as dependências de produção. Só repovula quando falta o
+ * entrypoint, quando a versão mudou, quando o package.json do runtime não
+ * declara `allowScripts` (correção EALLOWSCRIPTS, 0.1.24) ou quando o
+ * node_modules está incompleto (instalação anterior morreu no meio).
  *
  * As dependências são instaladas DENTRO do runtime (nunca um symlink/junction
  * para o cache do npx): é isso que garante que o servidor não segure arquivos
- * dentro do cache — a causa-raiz do EBUSY no Windows.a raiz do EBUSY no Windows.
+ * dentro do cache — a causa-raiz do EBUSY no Windows.
  *
  * @param {string} home raiz estável
  * @returns {string} caminho do servidor a executar
@@ -162,11 +164,29 @@ export function setupRuntime(home) {
   const haveVersion = fs.existsSync(path.join(dest, '.version'))
     ? fs.readFileSync(path.join(dest, '.version'), 'utf8').trim()
     : '';
+  // AUTO-REPARO (0.1.24): um runtime escrito por versão anterior pode ter
+  // um package.json sem `allowScripts` — no npm 11/12 isso é o mecanismo
+  // canônico para liberar scripts de instalação, e a flag `--allow-scripts`
+  // passou a ser REJEITADA em installs com escopo de projeto (EALLOWSCRIPTS).
+  // node_modules sem express = instalação anterior falhou no meio.
+  let pkgMissingAllowScripts = false;
+  try {
+    const currentPkg = JSON.parse(fs.readFileSync(path.join(dest, 'package.json'), 'utf8'));
+    pkgMissingAllowScripts = !('allowScripts' in currentPkg);
+  } catch {
+    pkgMissingAllowScripts = true; // sem package.json legível: repara
+  }
+  const modulesIncomplete = !fs.existsSync(path.join(dest, 'node_modules', 'express', 'package.json'));
   const missing = !fs.existsSync(entry);
 
-  if (missing || haveVersion !== VISUAL_VERSION) {
+  if (missing || haveVersion !== VISUAL_VERSION || pkgMissingAllowScripts || modulesIncomplete) {
     if (missing) {
       console.log('Preparando o runtime permanente (~/.jobfinder/runtime) — o servidor não roda mais do cache do npx...');
+    } else if (pkgMissingAllowScripts || modulesIncomplete) {
+      console.log(
+        `Runtime em ${dest} precisa de reparo ` +
+          `(${pkgMissingAllowScripts ? 'package.json sem allowScripts' : 'node_modules incompleto'}) — reinstalando...`
+      );
     } else {
       console.log(`Runtime defasado (${haveVersion || 'sem versão'} -> ${VISUAL_VERSION}) — atualizando a cópia...`);
     }
@@ -181,11 +201,19 @@ export function setupRuntime(home) {
     }
     // package.json enxuto: só o que o servidor precisa. Sem pm2 (ferramenta do
     // launcher, não do runtime) e sem devDependencies.
+    // `allowScripts` (npm 11/12): NENHUMA das dependências de produção tem
+    // preinstall/install/postinstall — verificado com `npm view <pkg> scripts`
+    // (express/mammoth só têm lint/test; pdfjs-dist não tem scripts). Objeto
+    // VAZIO é, portanto, a autorização correta e mínima: a instalação não
+    // precisa executar nada de terceiros. A flag `--allow-scripts` NÃO é
+    // usada: em installs com escopo de projeto ela é rejeitada com
+    // EALLOWSCRIPTS — a permissão vive no package.json.
     const runtimePkg = {
       name: pkg.name,
       version: VISUAL_VERSION,
       private: true,
       type: 'module',
+      allowScripts: {},
       dependencies: { ...(pkg.dependencies ?? {}) },
       // playwright continua opcional: só o Easy Apply ao vivo o usa.
       ...(pkg.optionalDependencies?.playwright
@@ -206,13 +234,16 @@ export function setupRuntime(home) {
   return entry;
 }
 
-/** Instala as dependências de produção dentro do runtime (silencioso). */
-function installRuntimeDependencies(runtimeRoot) {
-  const modules = path.join(runtimeRoot, 'node_modules');
-  if (fs.existsSync(path.join(modules, 'express', 'package.json'))) return true;
-
-  console.log('Instalando dependências do runtime (express, mammoth, pdfjs-dist)...');
+/**
+ * Um `npm install --prefix <runtime>`. SEM `--allow-scripts`: em instalações
+ * com escopo de projeto o npm 11/12 rejeita a flag (EALLOWSCRIPTS) — a
+ * permissão de scripts vive no campo `allowScripts` do package.json.
+ * @returns {boolean} true quando o npm saiu limpo
+ */
+function runRuntimeInstall(runtimeRoot) {
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  // Preloads do operador (NODE_OPTIONS) não vazam para o npm: um
+  // --require de teste/sessão quebraria a instalação do runtime.
   const { NODE_OPTIONS: _appPreloads, ...cleanEnv } = process.env;
   const result = spawnSync(
     npm,
@@ -227,17 +258,34 @@ function installRuntimeDependencies(runtimeRoot) {
       env: cleanEnv,
     }
   );
-  if (result.error || result.status !== 0) {
-    // Falha aqui é fatal: sem dependências o servidor não sobe. Melhor
-    // abortar com mensagem clara do que spawnar um processo que vai morrer.
-    throw new Error(
-      `falha ao instalar as dependências do runtime: ${(result.error?.message ?? result.stderr ?? result.stdout ?? '').trim()
-        .split('\n')
-        .slice(0, 3)
-        .join(' ')} (instale manualmente: npm install --prefix ${runtimeRoot})`
-    );
-  }
-  return true;
+  return !result.error && result.status === 0;
+}
+
+/**
+ * Instala as dependências de produção dentro do runtime.
+ * Falha uma vez => auto-reparo (limpa node_modules + package-lock e tenta
+ * de novo). Falha de novo => erro com instrução manual clara.
+ */
+function installRuntimeDependencies(runtimeRoot) {
+  const modules = path.join(runtimeRoot, 'node_modules');
+  if (fs.existsSync(path.join(modules, 'express', 'package.json'))) return true;
+
+  console.log('Instalando dependências do runtime (express, mammoth, pdfjs-dist)...');
+  if (runRuntimeInstall(runtimeRoot)) return true;
+
+  // AUTO-REPARO: estado inconsistente (instalação anteriorinterrompida, cache
+  // do npm corrompido) — limpar e tentar mais uma vez antes de desistir.
+  console.log('Instalação falhou — limpando node_modules do runtime e tentando novamente...');
+  fs.rmSync(modules, { recursive: true, force: true });
+  fs.rmSync(path.join(runtimeRoot, 'package-lock.json'), { force: true });
+  if (runRuntimeInstall(runtimeRoot)) return true;
+
+  // Falha aqui é fatal: sem dependências o servidor não sobe. Melhor abortar
+  // com mensagem clara do que spawnar um processo que vai morrer.
+  throw new Error(
+    `Falha ao preparar o ambiente do JobFinder. Tente rodar manualmente: npm install --prefix ${runtimeRoot} ` +
+      `(o erro costuma vir do acesso à rede, do antivírus ou de permissão na pasta).`
+  );
 }
 
 /** Entrypoint a executar: runtime permanente (padrão) ou o próprio pacote (dev). */

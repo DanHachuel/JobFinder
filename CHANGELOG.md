@@ -6,6 +6,19 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.24] — 2026-12-02
+
+**Fix: Correção do erro EALLOWSCRIPTS no runtime (remoção da flag `--allow-scripts` e uso de `allowScripts` no package.json).**
+
+### Fixed
+
+- **EALLOWSCRIPTS na instalação do runtime**: o npm 11/12 passou a rejeitar a flag `--allow-scripts` em instalações com escopo de projeto (`npm install --prefix ~/.jobfinder/runtime`). A permissão de scripts de instalação agora é declarada **dentro do `package.json` do runtime**, no campo `allowScripts` — verificado com `npm view <pkg> scripts`: nenhuma das dependências de produção (`express`, `mammoth`, `pdfjs-dist`) tem `preinstall`/`install`/`postinstall`, portanto o campo é um objeto **vazio** (`{}`) — a autorização mínima e correta. Nenhuma ocorrência de `--allow-scripts`/`--allow-scripts=...` permanece nos argumentos do `npm install` do launcher.
+- **Auto-reparo do runtime**: `setupRuntime()` agora também recompõe o runtime quando o `package.json` existente não declara `allowScripts` (instalações feitas por versões anteriores) ou quando o `node_modules` está incompleto (instalação anterior morreu no meio) — sem esperar o bump de versão. Se o `npm install` falhar, há uma segunda tentativa automática após limpar `node_modules` + `package-lock.json`, e a falha final traz mensagem acionável: `Falha ao preparar o ambiente do JobFinder. Tente rodar manualmente: npm install --prefix <runtime>`.
+
+### Tests
+
+- Prova de comportamento ponta a ponta: (1) home nova — runtime copiado, `npm install` limpo (status 0, sem EALLOWSCRIPTS), `express` disponível, servidor respondendo em HTTP; (2) runtime sabotado (`package.json` sem `allowScripts` + `node_modules` incompleto) — auto-reparo detectado, reinstalado com `allowScripts: {}`, servidor respondendo.
+
 ## [0.1.23] — 2026-12-02
 
 ### Added

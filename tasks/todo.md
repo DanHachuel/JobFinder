@@ -53,7 +53,9 @@ I/O síncrono a cada tick/heartbeat; `kill` não matava a árvore inteira.
 ### 6. Release
 - [x] Bump 0.1.22: package.json, src/ui/package.json, 2 package-lock.json.
 - [x] CHANGELOG 0.1.22 (texto do pedido) + README (seção encerrar/worker/dados).
-- [ ] commit → push origin main → workflow_dispatch dist_tag=next → tag v0.1.22.
+- [x] commit d2873f3 → push origin main (rebase feito) → workflow_dispatch
+      dist_tag=next (run 46774066346, success) → tag v0.1.22 pushada
+      (run 46774893951, success). npm: latest=0.1.22, next=0.1.22.
 
 ## Revisão (preencher ao fim)
 - Causas-raiz confirmadas em código: (1) spawn do worker sem resolver runtime → cache npx;

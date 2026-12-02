@@ -57,6 +57,21 @@ I/O síncrono a cada tick/heartbeat; `kill` não matava a árvore inteira.
       dist_tag=next (run 46774066346, success) → tag v0.1.22 pushada
       (run 46774893951, success). npm: latest=0.1.22, next=0.1.22.
 
+## Fechamento 0.1.23 (docs + regra de entrega)
+
+- [x] Regra 8 (FORMATO OBRIGATÓRIO DE ENTREGA) adicionada ao AGENTS.md.
+- [x] CHANGELOG [0.1.23]: registro do incidente de entrega + fix do flake de boot.
+- [x] Bump 0.1.23 (package.json, src/ui/package.json, 2 package-lock.json).
+- [x] Fix contract-test-guard 7: `waitHealth` determinístico substitui o sleep fixo
+      de 1.5 s em fase1-auth-dryrun.mjs e fase1-dryrun-services.mjs (causa do
+      "fetch failed" em cold start — não era falha do produto).
+- [x] Suíte no estado final: auth 32/32 + services 16/16 (isoladas, pós-fix),
+      e2e 40/40, keepalive 38/38, fase2 40/40, fase5 20/20, fase6 22/22,
+      node --test 16 pass/0 fail — 216 checks.
+- [x] commit 20ab58a → push; workflow_dispatch dist_tag=next (run
+      46944897934, success); tag v0.1.23 (run 46948657183, success).
+      npm: latest=0.1.23, next=0.1.23.
+
 ## Revisão (preencher ao fim)
 - Causas-raiz confirmadas em código: (1) spawn do worker sem resolver runtime → cache npx;
 (2) heartbeat com reescrita atômica síncrona + loop fixo → CPU; (3) supervisor sem checagem

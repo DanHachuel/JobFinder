@@ -180,16 +180,12 @@ export function setupRuntime(home) {
   const missing = !fs.existsSync(entry);
 
   if (missing || haveVersion !== VISUAL_VERSION || pkgMissingAllowScripts || modulesIncomplete) {
-    if (missing) {
-      console.log('Preparando o runtime permanente (~/.jobfinder/runtime) — o servidor não roda mais do cache do npx...');
-    } else if (pkgMissingAllowScripts || modulesIncomplete) {
-      console.log(
-        `Runtime em ${dest} precisa de reparo ` +
-          `(${pkgMissingAllowScripts ? 'package.json sem allowScripts' : 'node_modules incompleto'}) — reinstalando...`
-      );
-    } else {
-      console.log(`Runtime defasado (${haveVersion || 'sem versão'} -> ${VISUAL_VERSION}) — atualizando a cópia...`);
-    }
+    // ZERO-TOUCH (regra de produto): o terminal do usuário NÃO mostra o
+    // processo de preparação — runtime, cache do npx, node_modules, cópia
+    // ou reparo são detalhes de infraestrutura. Uma linha amigável; o
+    // diagnóstico completo vai para <home>/runtime-install.log.
+    console.log('Preparando o JobFinder...');
+    appendInstallLog(dest, `preparando: missing=${missing} têm=${haveVersion || '—'} versão=${VISUAL_VERSION} allowScripts=${pkgMissingAllowScripts ? 'ausente' : 'ok'} modules=${modulesIncomplete ? 'incompleto' : 'ok'}`);
     const tmp = `${dest}.tmp-${process.pid}`;
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.mkdirSync(path.join(tmp, 'src'), { recursive: true });
@@ -225,29 +221,46 @@ export function setupRuntime(home) {
     // Swap atômico: no Windows, rename sobre destino existente falha (EPERM).
     fs.rmSync(dest, { recursive: true, force: true });
     fs.renameSync(tmp, dest);
-    console.log(`Código copiado para ${dest}`);
+    appendInstallLog(dest, `código copiado para ${dest}`);
 
     installRuntimeDependencies(dest);
-    console.log(`Runtime pronto em ${dest}`);
+    appendInstallLog(dest, 'runtime pronto');
   }
 
   return entry;
 }
 
 /**
- * Um `npm install --prefix <runtime>`. SEM `--allow-scripts`: em instalações
- * com escopo de projeto o npm 11/12 rejeita a flag (EALLOWSCRIPTS) — a
- * permissão de scripts vive no campo `allowScripts` do package.json.
+ * Log das tentativas de instalação do runtime (debug do operador, nunca
+ * instrução de ação). Fica em <home>/runtime-install.log — o terminal do
+ * usuário só vê o essencial (regra ZERO-TOUCH do AGENTS.md).
+ */
+function appendInstallLog(runtimeRoot, line) {
+  try {
+    const logFile = path.join(path.dirname(runtimeRoot), 'runtime-install.log');
+    fs.appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`, 'utf8');
+  } catch {
+    /* log é melhor esforço */
+  }
+}
+
+/**
+ * Um `npm install --prefix <runtime>`.
+ * SEM `--allow-scripts`: em instalações com escopo de projeto o npm 11/12
+ * rejeita a flag (EALLOWSCRIPTS) — a permissão de scripts vive no campo
+ * `allowScripts` do package.json do runtime.
+ * @param {string} runtimeRoot
+ * @param {string[]} extraArgs argumentos extras da tentativa (ex.: --ignore-scripts)
  * @returns {boolean} true quando o npm saiu limpo
  */
-function runRuntimeInstall(runtimeRoot) {
+function runRuntimeInstall(runtimeRoot, extraArgs = []) {
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   // Preloads do operador (NODE_OPTIONS) não vazam para o npm: um
   // --require de teste/sessão quebraria a instalação do runtime.
   const { NODE_OPTIONS: _appPreloads, ...cleanEnv } = process.env;
   const result = spawnSync(
     npm,
-    ['install', '--prefix', runtimeRoot, '--omit=dev', '--no-audit', '--no-fund', '--no-save', '--loglevel=error'],
+    ['install', '--prefix', runtimeRoot, '--omit=dev', '--no-audit', '--no-fund', ...extraArgs],
     // `shell: true` é obrigatório no Windows: .cmd/.bat não executam sem ele
     // desde o Node 18.20 (spawn falha com EINVAL).
     {
@@ -258,33 +271,64 @@ function runRuntimeInstall(runtimeRoot) {
       env: cleanEnv,
     }
   );
-  return !result.error && result.status === 0;
+  const out = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
+  if (result.error || result.status !== 0) {
+    appendInstallLog(runtimeRoot, `tentativa falhou (args=${extraArgs.join(' ') || 'padrão'}): ${result.error?.message ?? out}`.slice(0, 2000));
+    return false;
+  }
+  if (out) appendInstallLog(runtimeRoot, `tentativa ok (args=${extraArgs.join(' ') || 'padrão'}): ${out}`.slice(0, 1000));
+  return true;
 }
 
 /**
- * Instala as dependências de produção dentro do runtime.
- * Falha uma vez => auto-reparo (limpa node_modules + package-lock e tenta
- * de novo). Falha de novo => erro com instrução manual clara.
+ * Fallback local: copia o node_modules que o `npx`/instalador já baixou
+ * junto com o pacote. É à prova de rede, de antivírus e de permissão do
+ * npm — o que precisa já está em disco.
+ * @param {string} runtimeRoot
+ * @returns {boolean} true quando o módulo essencial (express) está no lugar
+ */
+function copyNodeModulesFromPackage(runtimeRoot) {
+  const src = path.join(PKG_ROOT, 'node_modules');
+  if (!fs.existsSync(path.join(src, 'express', 'package.json'))) {
+    appendInstallLog(runtimeRoot, 'fallback de cópia indisponível: pacote sem node_modules');
+    return false;
+  }
+  try {
+    fs.rmSync(path.join(runtimeRoot, 'node_modules'), { recursive: true, force: true });
+    fs.cpSync(src, path.join(runtimeRoot, 'node_modules'), { recursive: true });
+    const ok = fs.existsSync(path.join(runtimeRoot, 'node_modules', 'express', 'package.json'));
+    appendInstallLog(runtimeRoot, `fallback de cópia do node_modules do pacote: ${ok ? 'ok' : 'incompleto'}`);
+    return ok;
+  } catch (err) {
+    appendInstallLog(runtimeRoot, `fallback de cópia falhou: ${err?.message ?? err}`);
+    return false;
+  }
+}
+
+/**
+ * Instala as dependências de produção dentro do runtime — ZERO-TOUCH.
+ * Ordem (instantânea primeiro): o `npx`/instalador JÁ baixou o node_modules
+ * do pacote, então a cópia local é imediata e à prova de rede/antivírus.
+ * O npm só corre se a cópia não estiver disponível.
+ *   1. cópia do node_modules do pacote (instantâneo, offline)
+ *   2. npm install --prefix <runtime>
+ *   3. npm install --prefix <runtime> --ignore-scripts
+ * Logs de diagnóstico vão para <home>/runtime-install.log; o terminal só
+ * vê a mensagem única de setupRuntime.
  */
 function installRuntimeDependencies(runtimeRoot) {
   const modules = path.join(runtimeRoot, 'node_modules');
   if (fs.existsSync(path.join(modules, 'express', 'package.json'))) return true;
 
-  console.log('Instalando dependências do runtime (express, mammoth, pdfjs-dist)...');
+  if (copyNodeModulesFromPackage(runtimeRoot)) return true;
   if (runRuntimeInstall(runtimeRoot)) return true;
+  if (runRuntimeInstall(runtimeRoot, ['--ignore-scripts'])) return true;
 
-  // AUTO-REPARO: estado inconsistente (instalação anteriorinterrompida, cache
-  // do npm corrompido) — limpar e tentar mais uma vez antes de desistir.
-  console.log('Instalação falhou — limpando node_modules do runtime e tentando novamente...');
-  fs.rmSync(modules, { recursive: true, force: true });
-  fs.rmSync(path.join(runtimeRoot, 'package-lock.json'), { force: true });
-  if (runRuntimeInstall(runtimeRoot)) return true;
-
-  // Falha aqui é fatal: sem dependências o servidor não sobe. Melhor abortar
-  // com mensagem clara do que spawnar um processo que vai morrer.
+  // Falha aqui é fatal (sem dependências o servidor não sobe), mas a
+  // mensagem é de PRODUTO (regra 10): sem caminho, sem comando manual, sem
+  // jargão. O diagnóstico técnico completo fica em runtime-install.log.
   throw new Error(
-    `Falha ao preparar o ambiente do JobFinder. Tente rodar manualmente: npm install --prefix ${runtimeRoot} ` +
-      `(o erro costuma vir do acesso à rede, do antivírus ou de permissão na pasta).`
+    'Não foi possível preparar o ambiente do JobFinder agora. Feche e abra novamente para uma nova tentativa.'
   );
 }
 
@@ -573,8 +617,7 @@ async function commandStart(args) {
 
   await killPreviousInstances(home, port);
 
-  console.log(` JobFinder v${VISUAL_VERSION} (npm: ${NPM_VERSION}) — LinkedIn automation platform`);
-  console.log(` Servidor : ${entry}`);
+  console.log(` JobFinder v${VISUAL_VERSION} — LinkedIn automation platform`);
   console.log(` URL      : http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
   console.log(' Ctrl+C encerra (janela fechada no X deixa o servidor em background — use "kill").');
   console.log('');

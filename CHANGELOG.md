@@ -6,6 +6,23 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.25] — 2026-12-02
+
+**Fix(Arch): Instalação 100% automática do runtime com fallbacks (sem intervenção do usuário).**
+
+### Changed
+
+- **Preparação do ambiente 100% invisível**: o `setupRuntime` não mostra mais nada de infraestrutura no terminal — saíram "Preparando o runtime permanente (~/.jobfinder/runtime)...", "Runtime defasado...", "precisa de reparo", "Código copiado para...", "Runtime pronto em..." e "Instalando dependências do runtime...". O terminal passa a exibir uma única linha amigável (`Preparando o JobFinder...`) e depois o banner com a URL. Todo o diagnóstico (incluindo stdout/stderr de cada tentativa de instalação) vai para `<home>/runtime-install.log`.
+- **Cópia instantânea como PRIMEIRA tentativa**: como o `npx`/instalador global já baixa o `node_modules` do pacote, `installRuntimeDependencies()` primeiro copia esse diretório (`fs.cpSync`) para dentro do runtime — imediato, offline, à prova de antivírus e de permissão do npm. O `npm install` (e o `--ignore-scripts`) só corre se a cópia não estiver disponível.
+
+### Fixed
+
+- **Erro técnico virou mensagem de produto**: se as três tentativas falharem, o terminal mostra apenas "Não foi possível preparar o ambiente do JobFinder agora. Feche e abra novamente para uma nova tentativa." — **nada de instrução manual** (`Tente rodar manualmente: npm install --prefix ...` foi removida) e nada de caminho técnico na mensagem; o diagnóstico completo fica em `<home>/runtime-install.log`.
+
+### Added
+
+- **Regras no `AGENTS.md`**: regra 9 reordenada (cópia → `npm install` → `--ignore-scripts`) e nova regra 10, **REGRA DE PRODUTO (ZERO-TOUCH)** — o usuário final nunca vê logs de instalação, comandos manuais ou termos técnicos de infraestrutura no terminal; erro sempre em linguagem de produto.
+
 ## [0.1.24] — 2026-12-02
 
 **Fix: Correção do erro EALLOWSCRIPTS no runtime (remoção da flag `--allow-scripts` e uso de `allowScripts` no package.json).**

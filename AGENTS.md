@@ -56,6 +56,21 @@
    IA externas ou de agentes de terceiros (plugins de memória, runtimes de outros agentes,
    sessões paralelas de outras máquinas etc.). O relatório trata exclusivamente do JobFinder;
    problemas de infraestrutura do operador do agente ficam fora do escopo do produto.
+9. **REGRA DE INSTALAÇÃO ZERO-TOUCH.** É proibido pedir ao usuário para rodar comandos
+   manuais de instalação (`npm install`, etc.). O `setupRuntime` deve instalar ou copiar
+   todas as dependências de forma automática e **silenciosa**, usando fallbacks robustos
+   para contornar bloqueios do Windows (antivírus, scripts de pós-instalação, rede):
+   1. cópia do `node_modules` já presente no pacote (`fs.cpSync`) — instantânea, o `npx`
+      já baixou tudo;
+   2. `npm install --prefix <runtime>`;
+   3. `npm install --prefix <runtime> --ignore-scripts`.
+   Diagnóstico do npm vai para `<home>/runtime-install.log` — nunca instrução de ação no
+   terminal. O app é um SaaS rodando por `npx`: instalar/atualizar é responsabilidade dele.
+10. **REGRA DE PRODUTO (ZERO-TOUCH):** O JobFinder é um SaaS. O usuário final nunca deve ver
+    logs de instalação (`npm install`), comandos manuais ou termos técnicos de infraestrutura
+    no terminal (`runtime`, `node_modules`, `cache do npx`, `reparo`, caminhos internos).
+    A preparação do ambiente deve ser 100% invisível e silenciosa. Se ocorrer um erro, use
+    uma mensagem amigável de produto, nunca técnica.
 
 ## Regras de Infraestrutura
 

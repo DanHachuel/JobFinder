@@ -137,7 +137,7 @@ export async function start() {
   const server = app.listen(port, host, () => {
     const shown = host === '0.0.0.0' ? 'localhost' : host;
     logger.info('startup', 'server listening', { host, port, dataDir, version: visual });
-    console.log(`JobFinder v${visual} (npm ${npm}) listening on http://${shown}:${port}`);
+    console.log(`JobFinder v${visual} listening on http://${shown}:${port}`);
     if (!fs.existsSync(path.join(UI_DIST, 'index.html'))) {
       console.log('(UI build not found — run "npm run build" or use "npm run dev")');
     }

@@ -41,15 +41,16 @@
 7. **Documentação.** Mudança de comportamento → atualizar `README.md` (comandos de
    instalação, uso) e `CHANGELOG.md` no mesmo commit.
 8. **FORMATO OBRIGATÓRIO DE ENTREGA.** Todo relatório de release DEVE terminar com a seção
-   **"Comandos de instalação"**, contendo os comandos `npx` da versão publicada:
+   **"Comandos de instalação"**, contendo os comandos `npx` da **versão publicada** (nunca
+   `@latest` — o usuário instala a versão exata que foi entregue):
 
    ```
    Windows / CMD / MobaXterm:
-     npx.cmd --yes --prefer-online @danhachuel/jobfinder@latest install
-     npx.cmd --yes --prefer-online @danhachuel/jobfinder@latest
+     npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.25 install
+     npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.25
    Linux / Mac:
-     npx --yes --prefer-online @danhachuel/jobfinder@latest install
-     npx --yes --prefer-online @danhachuel/jobfinder@latest
+     npx --yes --prefer-online @danhachuel/jobfinder@0.1.25 install
+     npx --yes --prefer-online @danhachuel/jobfinder@0.1.25
    ```
 
    É **terminantemente proibido** misturar no relatório do JobFinder logs de ferramentas de

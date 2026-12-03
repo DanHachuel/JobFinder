@@ -112,6 +112,7 @@ Opcoes:
   --host <addr>      Endereço (padrão 127.0.0.1)
   --data-dir <path>  Diretório de dados (padrão ~/.jobfinder)
   --dry-run          Força o modo dry-run (nenhuma ação real no LinkedIn)
+  --debug            Mostra no terminal o diagnóstico da preparação (para suporte)
   --foreground       Aceito por compatibilidade (foreground é o padrão)
   --help             Mostra esta ajuda
   --version          Mostra a versão
@@ -126,7 +127,7 @@ Instalação (versão canônica do npm):
     npx --yes --prefer-online @danhachuel/jobfinder@${NPM_VERSION}
 
 Recomendado no Windows (evita o EBUSY do npx, que limpa o próprio cache):
-  npm install -g @danhachuel/jobfinder@latest
+  npm install -g @danhachuel/jobfinder@${NPM_VERSION}
 `;
 
 /** Copia uma pasta sem node_modules (runtime enxuto). */
@@ -231,16 +232,55 @@ export function setupRuntime(home) {
 }
 
 /**
- * Log das tentativas de instalação do runtime (debug do operador, nunca
- * instrução de ação). Fica em <home>/runtime-install.log — o terminal do
- * usuário só vê o essencial (regra ZERO-TOUCH do AGENTS.md).
+ * Modo debug (flag --debug): com ele, o diagnóstico técnico completo também
+ * vai para o TERMINAL. Sem ele, só o arquivo (regra 10 do AGENTS.md — o
+ * usuário final nunca vê jargão de infraestrutura).
+ */
+let DEBUG_MODE = false;
+
+/** Caminho do log de diagnóstico da instalação (<home>/runtime-install.log). */
+function installLogPath(runtimeRoot) {
+  return path.join(path.dirname(runtimeRoot), 'runtime-install.log');
+}
+
+/**
+ * Log das tentativas de instalação (diagnóstico do operador, nunca
+ * instrução de ação): sempre no arquivo <home>/runtime-install.log; no
+ * terminal apenas com --debug.
  */
 function appendInstallLog(runtimeRoot, line) {
+  const stamped = `${new Date().toISOString()} ${line}`;
+  if (DEBUG_MODE) console.log(`  [debug] ${stamped}`);
   try {
-    const logFile = path.join(path.dirname(runtimeRoot), 'runtime-install.log');
-    fs.appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`, 'utf8');
+    fs.appendFileSync(installLogPath(runtimeRoot), `${stamped}\n`, 'utf8');
   } catch {
     /* log é melhor esforço */
+  }
+}
+
+/** Sleep síncrono curto ( única opção sem dependência no Node). */
+function sleepSync(ms) {
+  try {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  } catch {
+    /* Atomics indisponível: segue sem espera */
+  }
+}
+
+/**
+ * npmrc VAZIO em tmp: isola a instalação do runtime do `.npmrc` do
+ * operador. Caso real (forense 0.1.26): o home do MobaXterm tinha
+ * `allow-scripts=@anthropic-ai/claude-code`; o npm carrega esse arquivo,
+ * decide que "allow-scripts foi pedido" e RECUSA o install project-scoped
+ * com EALLOWSCRIPTS — mesmo sem nós passarmos flag alguma.
+ */
+function emptyNpmrc() {
+  const file = path.join(os.tmpdir(), 'jobfinder-empty-npmrc');
+  try {
+    if (!fs.existsSync(file)) fs.writeFileSync(file, '# isolado pelo JobFinder: ignora o .npmrc do operador\n', 'utf8');
+    return file;
+  } catch {
+    return null; // tmp indisponível: segue sem isolamento (tentativa não falha por isso)
   }
 }
 
@@ -258,19 +298,23 @@ function runRuntimeInstall(runtimeRoot, extraArgs = []) {
   // Preloads do operador (NODE_OPTIONS) não vazam para o npm: um
   // --require de teste/sessão quebraria a instalação do runtime.
   const { NODE_OPTIONS: _appPreloads, ...cleanEnv } = process.env;
-  const result = spawnSync(
-    npm,
-    ['install', '--prefix', runtimeRoot, '--omit=dev', '--no-audit', '--no-fund', ...extraArgs],
+  // `--userconfig` isola do .npmrc do operador (a config dele pode
+  // carregar `allow-scripts` de outra ferramenta e o npm 11/12 então
+  // RECUSA o install — EALLOWSCRIPTS, forense 0.1.26).
+  const npmrc = emptyNpmrc();
+  const registry = process.env.JOBFINDER_NPM_REGISTRY;
+  const args = ['install', '--prefix', runtimeRoot, '--omit=dev', '--no-audit', '--no-fund'];
+  if (npmrc) args.push('--userconfig', npmrc);
+  if (registry) args.push('--registry', registry);
+  const result = spawnSync(npm, [...args, ...extraArgs], {
     // `shell: true` é obrigatório no Windows: .cmd/.bat não executam sem ele
     // desde o Node 18.20 (spawn falha com EINVAL).
-    {
-      windowsHide: true,
-      shell: process.platform === 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf8',
-      env: cleanEnv,
-    }
-  );
+    windowsHide: true,
+    shell: process.platform === 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+    env: cleanEnv,
+  });
   const out = `${result.stdout ?? ''}${result.stderr ?? ''}`.trim();
   if (result.error || result.status !== 0) {
     appendInstallLog(runtimeRoot, `tentativa falhou (args=${extraArgs.join(' ') || 'padrão'}): ${result.error?.message ?? out}`.slice(0, 2000));
@@ -281,28 +325,49 @@ function runRuntimeInstall(runtimeRoot, extraArgs = []) {
 }
 
 /**
- * Fallback local: copia o node_modules que o `npx`/instalador já baixou
- * junto com o pacote. É à prova de rede, de antivírus e de permissão do
- * npm — o que precisa já está em disco.
+ * Fallback local: copia o node_modules já baixado junto com o pacote —
+ * à prova de rede, antivírus e permissão do npm (tudo já está em disco).
+ *
+ * DUAS origens (forense 0.1.26): dentro do pacote (`<pkg>/node_modules`,
+ * dev/repo) e no diretório PAI (`<instalador>/node_modules`, cenário
+ * `npx`: o npm instala as deps ao lado do pacote, não dentro dele). A
+ * busca apenas dentro do pacote era o bug que fazia a cópia "não estar
+ * disponível" em todo install via npx.
+ *
+ * EBUSY/EPERM (Windows: antivírus/painel segurando o arquivo) recebem
+ * espera + nova tentativa — o SO costuma liberar o handle em segundos.
+ *
  * @param {string} runtimeRoot
  * @returns {boolean} true quando o módulo essencial (express) está no lugar
  */
 function copyNodeModulesFromPackage(runtimeRoot) {
-  const src = path.join(PKG_ROOT, 'node_modules');
-  if (!fs.existsSync(path.join(src, 'express', 'package.json'))) {
-    appendInstallLog(runtimeRoot, 'fallback de cópia indisponível: pacote sem node_modules');
+  const sources = [
+    path.join(PKG_ROOT, 'node_modules'),
+    // cenário npx: <hash>/node_modules/@danhachuel/jobfinder — o diretório
+    // do instalador (com as deps) é o node_modules DOIS níveis acima.
+    path.join(PKG_ROOT, '..', '..'),
+  ];
+  const src = sources.find((dir) => fs.existsSync(path.join(dir, 'express', 'package.json')));
+  if (!src) {
+    appendInstallLog(runtimeRoot, `cópia indisponível: node_modules não encontrado em ${sources.join(' nem em ')}`);
     return false;
   }
-  try {
-    fs.rmSync(path.join(runtimeRoot, 'node_modules'), { recursive: true, force: true });
-    fs.cpSync(src, path.join(runtimeRoot, 'node_modules'), { recursive: true });
-    const ok = fs.existsSync(path.join(runtimeRoot, 'node_modules', 'express', 'package.json'));
-    appendInstallLog(runtimeRoot, `fallback de cópia do node_modules do pacote: ${ok ? 'ok' : 'incompleto'}`);
-    return ok;
-  } catch (err) {
-    appendInstallLog(runtimeRoot, `fallback de cópia falhou: ${err?.message ?? err}`);
-    return false;
+  const dest = path.join(runtimeRoot, 'node_modules');
+  const RETRIES = 3;
+  for (let attempt = 1; attempt <= RETRIES; attempt += 1) {
+    try {
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.cpSync(src, dest, { recursive: true, force: true });
+      const ok = fs.existsSync(path.join(dest, 'express', 'package.json'));
+      appendInstallLog(runtimeRoot, `cópia do node_modules (${src}): ${ok ? 'ok' : 'incompleto'}`);
+      return ok;
+    } catch (err) {
+      const lock = /EBUSY|EPERM|EACCES/i.test(err?.message ?? '');
+      appendInstallLog(runtimeRoot, `cópia falhou (tentativa ${attempt}/${RETRIES}, lock=${lock}): ${err?.message ?? err}`);
+      if (attempt < RETRIES) sleepSync(1000); // 1s para o SO liberar o handle
+    }
   }
+  return false;
 }
 
 /**
@@ -324,11 +389,12 @@ function installRuntimeDependencies(runtimeRoot) {
   if (runRuntimeInstall(runtimeRoot)) return true;
   if (runRuntimeInstall(runtimeRoot, ['--ignore-scripts'])) return true;
 
-  // Falha aqui é fatal (sem dependências o servidor não sobe), mas a
-  // mensagem é de PRODUTO (regra 10): sem caminho, sem comando manual, sem
-  // jargão. O diagnóstico técnico completo fica em runtime-install.log.
+  // Falha aqui é fatal (sem dependências o servidor não sobe). A mensagem
+  // é de produto (regra 10) e aponta o arquivo de diagnóstico — quem
+  // quiser investigar (ou o suporte) tem o caminho exato.
   throw new Error(
-    'Não foi possível preparar o ambiente do JobFinder agora. Feche e abra novamente para uma nova tentativa.'
+    `Não foi possível preparar o ambiente do JobFinder agora. Feche e abra novamente para uma nova tentativa. ` +
+      `Detalhes em: ${installLogPath(runtimeRoot)}`
   );
 }
 
@@ -337,7 +403,22 @@ export function resolveServerEntry(home) {
   if (process.env.JOBFINDER_NO_RUNTIME === '1' && fs.existsSync(path.join(PKG_ROOT, 'src', 'server', 'index.mjs'))) {
     return path.join(PKG_ROOT, 'src', 'server', 'index.mjs');
   }
-  return setupRuntime(home);
+  try {
+    return setupRuntime(home);
+  } catch (err) {
+    // FALLBACK EXTREMO (0.1.26): melhor o app rodar do pacote baixado
+    // pelo npx (com as deps resolvidas do diretório do instalador, que o
+    // Node encontra subindo a árvore) do que o usuário ficar sem o app.
+    const pkgEntry = path.join(PKG_ROOT, 'src', 'server', 'index.mjs');
+    const hasDeps = Boolean(pkgEntry && (fs.existsSync(path.join(PKG_ROOT, 'node_modules', 'express', 'package.json')) ||
+      fs.existsSync(path.join(PKG_ROOT, '..', '..', 'express', 'package.json'))));
+    if (pkgEntry && fs.existsSync(pkgEntry) && hasDeps) {
+      appendInstallLog(runtimeDir(home), `setupRuntime falhou (${err?.message ?? err}); subindo do pacote: ${pkgEntry}`);
+      console.log('Preparando o JobFinder...');
+      return pkgEntry;
+    }
+    throw err;
+  }
 }
 
 /** PID vivo? (EPERM = vivo, mas de outro usuário). */
@@ -771,6 +852,7 @@ function parseArgs(argv) {
     host: null,
     dataDir: null,
     dryRun: false,
+    debug: false,
     help: false,
     version: false,
   };
@@ -787,6 +869,7 @@ function parseArgs(argv) {
       case '--host': args.host = rest[i + 1]; i += 1; break;
       case '--data-dir': args.dataDir = rest[i + 1]; i += 1; break;
       case '--dry-run': args.dryRun = true; break;
+      case '--debug': args.debug = true; break;
       case '--foreground': case '-f': args.foreground = true; break;
       case '--daemon':
         // Modo daemon removido na 0.1.21 (foreground é o padrão). Aceito
@@ -805,6 +888,9 @@ function parseArgs(argv) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  // --debug: o diagnóstico técnico da preparação também vai para o terminal
+  // (sem a flag, o terminal continua limpo — regra 10 do AGENTS.md).
+  DEBUG_MODE = args.debug === true;
 
   if (args.help) {
     console.log(USAGE.trim());

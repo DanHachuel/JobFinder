@@ -6,6 +6,21 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.26] — 2026-12-03
+
+**Fix(Critical): Correção da falha de instalação do runtime (cópia EBUSY/npm) e adição da flag `--debug` para diagnóstico.**
+
+### Fixed
+
+- **Causa raiz do EALLOWSCRIPTS (forense nos logs do npm)**: o home do MobaXterm do operador tinha um `.npmrc` com `allow-scripts=@anthropic-ai/claude-code` (config de outra ferramenta). O npm carrega esse arquivo, conclui que "allow-scripts foi pedido" e **recusa** qualquer install com escopo de projeto — mesmo o JobFinder não passando flag alguma. Correção: a instalação do runtime agora roda com `--userconfig` apontando para um npmrc **isolado e vazio** (em tmp), imune à config do operador. Override de registry disponível via `JOBFINDER_NPM_REGISTRY`.
+- **Cópia do node_modules não achava as deps sob `npx`**: a busca olhava apenas dentro do pacote; no cenário `npx` as dependências ficam no diretório do instalador — **dois níveis acima** do pacote (`<hash>/node_modules/@danhachuel/jobfinder` → `<hash>/node_modules`). A segunda origem foi corrigida (e validada em cenário npx simulado). A cópia agora também tem retry (3 × 1 s) para EBUSY/EPERM/EACCES do Windows (antivírus segurando o arquivo) e usa `force: true`.
+- **Falha final mostra o caminho do diagnóstico** (`<home>/runtime-install.log`) junto à mensagem de produto, sem instrução manual e sem jargão.
+
+### Added
+
+- **Flag `--debug`**: com ela, o diagnóstico técnico completo da preparação (tentativas, stdout/stderr do npm, erros da cópia, caminhos) vai também para o terminal. Sem a flag, o terminal continua limpo (regras 9/10 do `AGENTS.md`).
+- **Fallback extremo**: se as três tentativas falharem, o launcher sobe o servidor do próprio pacote baixado pelo `npx` (as deps são resolvidas pelo Node subindo a árvore de diretórios) — melhor o app rodar temporariamente do pacote do que o usuário ficar sem o app.
+
 ## [0.1.25] — 2026-12-02
 
 **Fix(Arch): Instalação 100% automática do runtime com fallbacks (sem intervenção do usuário).**

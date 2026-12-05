@@ -76,6 +76,22 @@ function localTmp(tag) {
 
 fs.mkdirSync(PRELOAD_DIR, { recursive: true });
 
+/** Espera determinística pelo PID do worker (setup do runtime pode instalar
+ *  dependências + baixar o Chromium antes do primeiro boot). */
+async function waitForWorkerPid(home, attempts = 120) {
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      const pid = JSON.parse(fs.readFileSync(path.join(home, 'worker-state.json'), 'utf8')).pid ?? null;
+      if (pid) return pid;
+    } catch {
+      /* ainda subindo */
+    }
+    await wait(1000);
+  }
+  return null;
+}
+
+
 const dead = (child) => child.exitCode !== null || child.signalCode !== null;
 
 /** Texto do log JSONL diário de um home (onde o logger escreve). */
@@ -117,7 +133,7 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
   });
   await new Promise((resolve) => {
     warm.on('exit', () => resolve());
-    setTimeout(resolve, 120000);
+    setTimeout(resolve, 240000);
   });
   const warmSrv = spawn(process.execPath, [path.join(ROOT, 'scripts', 'cli.mjs'), 'stop'], {
     cwd: ROOT,
@@ -242,7 +258,7 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
     }
   };
 
-  await wait(3000);
+  await waitForWorkerPid(home);
   const pid0 = await workerPid();
   check('worker spawnado publicou o pid no estado', Boolean(pid0), `pid=${pid0}`);
   // Desde a 0.1.17 os eventos do worker são registrados pelo SERVIDOR no
@@ -430,7 +446,7 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
     }
   };
 
-  await wait(5000);
+  await waitForWorkerPid(home);
   const pid0 = await workerPid();
   check('servidor embutido subiu pelo CLI (HTTP 200 antes do caos)', (await getStatus(4190, '/api/health')) === 200, `worker pid=${pid0}`);
 

@@ -53,7 +53,11 @@ export async function saveJob(ctx, job, status) {
   if (!['saved', 'discarded', 'queued'].includes(status)) {
     throw new HttpError(400, 'bad_request', 'status must be "saved", "discarded" or "queued"');
   }
-  const existing = store.list('jobs.json').find((j) => j.jobId === job.jobId);
+  // Identidade da vaga: o jobId do portal. Sem ele (fonte que não expôs
+  // identificador), a URL identifica a vaga — duas vagas diferentes não
+  // podem colapsar no mesmo registro (uma sobrescreveria a outra).
+  const identity = job.jobId ?? (job.url ? `url:${job.url}` : `tmp:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`);
+  const existing = store.list('jobs.json').find((j) => j.jobId === identity);
   if (existing) {
     const updated = await store.patch('jobs.json', existing.id, { status, matchScore: job.matchScore ?? existing.matchScore });
     return updated;
@@ -61,7 +65,7 @@ export async function saveJob(ctx, job, status) {
   const created = await store.create(
     'jobs.json',
     {
-      jobId: job.jobId,
+      jobId: identity,
       title: job.title,
       company: job.company,
       location: job.location,

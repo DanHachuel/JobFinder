@@ -6,6 +6,25 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.30] - 2026-12-05
+
+**Fix(Arch/UX): Playwright movido para dependências obrigatórias com instalação silenciosa e limite diário editável na UI.**
+
+### Changed
+
+- **Playwright é dependência obrigatória** (`"dependencies"` do `package.json` raiz, espelhado no `package-lock.json`): o motor das candidaturas deixa de ser opcional — o runtime permanente passa a instalá-lo sempre, sem passo manual.
+- **Chromium baixado nos bastadores, em silêncio**: nova etapa `ensureChromium` no `setupRuntime` e no comando `install` do launcher. O download roda com `stdio: 'ignore'` — o terminal do usuário continua vendo apenas "Preparando o JobFinder..." (regras 9/10 do `AGENTS.md`). Idempotente (marcador por versão do playwright no runtime, cache global do navegador) e **não fatal**: se falhar, o app sobe e as candidaturas seguem em dry-run até a próxima preparação. Diagnóstico em `<home>/runtime-install.log`; `JOBFINDER_NO_CHROMIUM=1` pula o passo (desenvolvimento/testes).
+- **UI `/candidaturas` — card "Limite diário" editável**: campo numérico + botão "Salvar Limite" que faz `PUT /api/config` com `limits.applicationsPerDay`. O `config.json` é atualizado via `JsonStore`, o `syncLiveConfig` recarrega a config viva e o worker respeita o novo valor no ciclo seguinte — **sem reiniciar o app**. Toast de sucesso ("Limite diário atualizado para X").
+
+### Removed
+
+- **Comandos técnicos da interface**: o card "Sobre o Easy Apply" não mostra mais `npm i -g playwright && npx playwright install chromium`; o texto passa a ser o de produto ("O motor de automação está ativo e o navegador está configurado para realizar as candidaturas em segundo plano."). A dica de porta em Configurações e as mensagens de erro do servidor (Easy Apply e scrapers de portal) também perderam o jargão de instalação.
+- **README**: a linha de requisitos que mandava instalar o Playwright manualmente foi substituída pela informação de que o navegador é preparado automaticamente no primeiro uso.
+
+### Fixed
+
+- **Vagas distintas não colapsam mais em um registro**: `saveJob` (jobs.json) identificava a vaga apenas pelo `jobId`. Uma fonte que não expõe identificador fazia a segunda vaga sobrescrever a primeira — a vaga anterior era perdida ao salvar. Sem `jobId`, a **URL** passa a identificar a vaga (fallback temporário apenas quando não há URL nenhuma).
+
 ## [0.1.28] - 2026-12-05
 
 **Fix(UX): Correção do upload de PDF, filtro dinâmico de portais por país e ativação da busca no Indeed/Gupy (+ LLM sempre via API e busca multi-portal em uma única request).**

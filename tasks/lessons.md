@@ -26,3 +26,12 @@ portas ocupadas. Rodando a suíte com ambiente limpo: 38/0.
 **Regra derivada:** antes de rodar a suíte manual após depuração, matar os node.exe
 órfãos do JobFinder e conferir as portas 4180-4190. Falha de boot no teste não é
 necessariamente regressão do código.
+## 2026-12-05 — Release: NUNCA reutilizar versão sem verificar o registry
+
+**Erro:** nas releases 0.1.22..0.1.28 eu verificava npm/git antes de publicar, mas na 0.1.28 repeti um número que JÁ existia no npm desde 2026-11-12. O step do workflow viu "already exists" e apenas repontou a dist-tag: `latest` voltou para o pacote ANTIGO e o código novo NÃO foi publicado.
+
+**Regra permanente (obrigatória antes de qualquer release):**
+1. `npm view @danhachuel/jobfinder@<VERSAO> version time.created` — se existir, NÃO usar essa versão.
+2. `git log --oneline -5` e `git tag --list` — versão já commitada/tageada por outra sessão não se reusa.
+3. Conferir `git show HEAD:package.json` — o commit publicado tem a versão pretendida.
+4. Depois de publicar: `npm view <pkg> time.modified` + inspecionar o tarball (ex.: presença de arquivos novos / CHANGELOG) para provar que o conteúdo NOVO foi publicado.

@@ -6,7 +6,19 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.27] — 2026-12-05
+## [0.1.28] - 2026-12-05
+
+**Removed + Changed: LLM sempre via API e busca multi-portal em uma única request.**
+
+### Removed
+
+- **Últimas menções ao Ollama no produto**: `README.md` (requisitos), `legal/privacy.html` e `legal/terms.html`. A IA é sempre via API — OpenAI, Anthropic ou DeepSeek, com a chave em `~/.jobfinder/config.json` (tela de Configurações). O histórico de changelogs antigos permanece como registro do que cada versão entregou.
+
+### Changed
+
+- **UI `/vagas` (Fluxo B)**: a busca dos portais selecionados agora vai em **uma única request** (`POST /api/jobs/portals/search` com `portals: [...]`) em vez de uma por portal — o servidor busca em paralelo, ignora os stubs e informa quantos portais sem implementação foram pulados. Resultado: mesma lista deduplicada e ordenada por match, com metade das chamadas.
+
+## [0.1.27] - 2026-12-05
 
 **Feat(Jobs): Criação do Portal Connector Engine, integração inicial com Indeed/Gupy, Match via LLM configurado e UI de Vagas.**
 

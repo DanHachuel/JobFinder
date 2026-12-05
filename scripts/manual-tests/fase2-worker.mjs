@@ -234,10 +234,10 @@ try {
 
   // O limite diário continua existindo e sai do config (lido em tempo real).
   const dmStats = await api('GET', '/cascades/stats');
-  check('limite diário de DM exposto pelas estatísticas', dmStats.json?.limit === 5, JSON.stringify(dmStats.json));
+  check('limite diário de DM exposto pelas estatísticas', dmStats.json?.daily?.limit === 5 && dmStats.json?.maxPerDay === 5, JSON.stringify(dmStats.json?.daily));
   await api('PUT', '/config', { limits: { dmsPerDay: 2 } });
   const dmStats2 = await api('GET', '/cascades/stats');
-  check('novo limite diário passa a valer sem restart', dmStats2.json?.limit === 2, JSON.stringify(dmStats2.json));
+  check('novo limite diário passa a valer sem restart', dmStats2.json?.daily?.limit === 2 && dmStats2.json?.maxPerDay === 2, JSON.stringify(dmStats2.json?.daily));
   await api('PUT', '/config', { limits: { dmsPerDay: 5 } });
 
   console.log('\n== 4. Sem canal: a ação é bloqueada com erro explícito ==');

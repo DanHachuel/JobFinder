@@ -6,7 +6,7 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.33] — 2026-12-05
+## [0.1.35] — 2026-12-05
 
 **Fix(Critical): Remoção do bloqueio de dry-run e implementação de cliques reais no Playwright (Indeed/Gupy/LinkedIn).**
 

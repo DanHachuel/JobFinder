@@ -87,7 +87,7 @@
             <p>All of the data below is created, processed and stored <strong>exclusively on your computer</strong>, inside the data directory <code>~/.jobfinder/</code>:</p>
             <ul>
                 <li><strong>LinkedIn credentials</strong> — OAuth tokens (official API) or session cookies (fallback via "Get cookies.txt LOCALLY"), stored in <code>~/.jobfinder/channels.json</code> and <code>~/.jobfinder/config.json</code>.</li>
-                <li><strong>LLM configuration</strong> — provider (OpenAI, Anthropic, DeepSeek or local Ollama), model and API key, stored in <code>~/.jobfinder/config.json</code>.</li>
+                <li><strong>LLM configuration</strong> — provider (OpenAI, Anthropic, DeepSeek), model and API key, stored in <code>~/.jobfinder/config.json</code>.</li>
                 <li><strong>Content you create</strong> — topics, post drafts, scheduled posts and publishing history (<code>topics.json</code>, <code>posts.json</code>).</li>
                 <li><strong>Outreach data</strong> — connection invitations and DM cascade sequences (<code>connections.json</code>, <code>dm-cascades.json</code>).</li>
                 <li><strong>Job data</strong> — job searches, matches, your parsed resume and application reports (<code>jobs.json</code>, <code>applications.json</code>, <code>resume.json</code>).</li>
@@ -105,7 +105,7 @@
             <p>Data only leaves your computer when you explicitly configure and trigger an action:</p>
             <ul>
                 <li><strong>LinkedIn requests</strong> — the requests needed to publish posts, send invitations, send DMs and apply to jobs are sent directly from your machine to LinkedIn, using your own credentials. They are never routed through the developer.</li>
-                <li><strong>LLM requests</strong> — post/outreach text generation requests go directly from your machine to the LLM provider you configured (OpenAI, Anthropic, DeepSeek, or a local Ollama instance that never leaves your network).</li>
+                <li><strong>LLM requests</strong> — post/outreach text generation, job match and open form answer requests go directly from your machine to the LLM provider you configured (OpenAI, Anthropic, DeepSeek).</li>
                 <li><strong>Official LinkedIn API</strong> — if you connect via OAuth, LinkedIn receives the standard tokens required for the authorization code flow.</li>
             </ul>
             <p>

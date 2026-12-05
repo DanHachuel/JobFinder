@@ -114,17 +114,20 @@ export default function Vagas() {
     }
     setSearching(true);
     try {
-      const responses = await Promise.all(
-        selected.map((portalId) =>
-          api.post('/jobs/portals/search', { portalId, country, query: filters.title, location: filters.location }).catch((err) => ({ jobs: [], error: err.message, portalId }))
-        )
-      );
-      const merged = responses.flatMap((r) => (r.jobs ?? []).map((job) => ({ ...job, portal: job.portal ?? r.portalId })));
+      // Uma única request com todos os checkboxes: o servidor busca em cada
+      // portal, ignora os stubs e devolve as fontes (quem falhou, quem foi).
+      const data = await api.post('/jobs/portals/search', {
+        portals: selected,
+        country,
+        query: filters.title,
+        location: filters.location,
+      });
       const seen = new Set();
-      const unique = merged.filter((job) => (seen.has(job.url) ? false : (seen.add(job.url), true)));
+      const unique = (data.jobs ?? []).filter((job) => (seen.has(job.url) ? false : (seen.add(job.url), true)));
       unique.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
       setResults(unique);
       if (unique.length === 0) toast.info('Nenhuma vaga encontrada nos portais selecionados.');
+      else if ((data.skipped ?? []).length > 0) toast.info(`${data.skipped.length} portal(is) sem implementação foram ignorados.`);
     } catch (err) {
       toast.error(`Busca falhou: ${err.message}`);
     } finally {

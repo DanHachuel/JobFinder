@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **UI `/vagas`**: abas **LinkedIn** e **Portais externos** com checkboxes dos portais (só os implementados são clicáveis; os demais aparecem como "em breve"), seletor de país, botão **"Candidatar-se com IA"** quando o match passa de 70, e os resultados mostram portal de origem e quando o match veio da IA.
 - **Testes**: `tests/test_portals.js` (12 verificações) e `scripts/manual-tests/fase7-portals.mjs` (18 verificações ponta a ponta: catálogo completo, busca multi-portal, candidatura dry-run com print, fila do worker com quota/limite por passe).
 
+### Removed
+
+- **Provider Ollama**: a IA agora é sempre via API — OpenAI, Anthropic ou DeepSeek, com a chave lida do `config.json` (tela de Configurações). Rotas, defaults do storage, UI e mensagens de erro não mencionam mais o Ollama. Configurações antigas com o provider extinto são **migradas automaticamente** para `openai`/`gpt-4o-mini` na releitura (sem quebra para quem já usava).
+
 ## [0.1.26] - 2026-12-03
 
 **Fix(Critical): Correção da falha de instalação do runtime (cópia EBUSY/npm) e adição da flag `--debug` para diagnóstico.**

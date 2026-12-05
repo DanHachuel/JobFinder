@@ -24,7 +24,7 @@ A **background worker** (separate Node process, sempre spawnado do runtime perma
 
 - **Node.js ≥ 20.19** (developed/tested on Node 22)
 - Optional: **Playwright** for live Easy Apply and portal applications (`npm i -g playwright && npx playwright install chromium`) — without it, applications stay in dry-run
-- Optional: **Ollama** running locally for free LLM drafts (`ollama serve`) — or configure OpenAI / DeepSeek / Anthropic keys in the UI
+- Optional: an **LLM API key** (OpenAI, DeepSeek or Anthropic) configured in the UI (Settings) — used for post/DM drafts, job match and open form answers. All AI calls go straight from your machine to the provider you configure
 
 ## Install (delivered per version)
 

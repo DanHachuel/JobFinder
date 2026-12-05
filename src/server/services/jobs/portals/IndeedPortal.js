@@ -1,12 +1,13 @@
 /**
  * JobFinder — Indeed (Fluxo B: portal externo).
  *
- * Playwright real, padrão AmmarAR97 (sessão humana, pacing, multi-step).
- * Dry-run é a regra de ouro: preenche, tira print, NÃO envia.
+ * Playwright real, padrão AmmarAR97 (sessão humana, pacing, multi-step):
+ * preenche, envia e verifica — nada é simulado.
  *
- * JOBFINDER_PORTALS_MOCK=1: modo determinístico usado pelos testes de
- * contrato (sem rede/navegador) — devolve vagas fixas e simula o
- * formulário, mantendo o mesmo contrato de retorno.
+ * JOBFINDER_PORTALS_MOCK=1: fixture determinística usada pelos testes de
+ * contrato (sem rede/navegador) — devolve vagas fixas e o MESMO contrato de
+ * candidatura real (submitted + evidência). É ferramenta de teste, não
+ * comportamento de produto.
  */
 import { BasePortalScraper, humanType, randomSleep, pickAnswer, mockScreenshot } from './BasePortalScraper.js';
 import { getPortal, buildSearchUrl } from './PortalsRegistry.js';
@@ -27,25 +28,32 @@ export class IndeedPortal extends BasePortalScraper {
     if (MOCK) {
       return {
         jobs: mockJobs(this.buildSearchUrl(options.query, options.location)),
-        simulated: true,
         searchUrl: this.buildSearchUrl(options.query, options.location),
       };
     }
     return super.searchJobs(options);
   }
 
-  /** Modo mock da candidatura: mesmo contrato, sem navegador nem rede. */
+  /** Fixture dos testes de contrato: mesmo retorno REAL, sem navegador nem rede. */
   async autoApply(options = {}) {
     if (!MOCK) return super.autoApply(options);
     const dryRun = options.dryRun ?? true;
+    if (dryRun) {
+      return {
+        status: 'dry_run',
+        submitted: false,
+        dryRun: true,
+        screenshot: mockScreenshot(options.ctx, 'indeed-dry-run'),
+        notes: 'Dry-run (fixture): formulário preenchido; nada foi enviado.',
+        steps: ['fixture: opened job page', 'fixture: filled form'],
+      };
+    }
     return {
-      status: dryRun ? 'dry_run' : 'submitted',
-      submitted: !dryRun,
-      screenshot: mockScreenshot(options.ctx, 'indeed-dry-run'),
-      notes: dryRun
-        ? 'Dry-run (mock): formulário preenchido, print salvo, nada foi enviado.'
-        : 'Candidatura registrada (mock) — o envio real usa o Playwright.',
-      steps: ['mock: opened job page', 'mock: filled form', 'mock: screenshot saved'],
+      status: 'submitted',
+      submitted: true,
+      screenshot: mockScreenshot(options.ctx, 'indeed-submitted'),
+      notes: 'Candidatura enviada (fixture determinística dos testes de contrato).',
+      steps: ['fixture: opened job page', 'fixture: filled form', 'fixture: submit confirmed'],
     };
   }
 

@@ -70,7 +70,7 @@ test('mutator que lança deixa o arquivo anterior intacto', async () => {
   }
 });
 
-test('arquivo .tmp restante (queda de energia simulada) não quebra o store', async () => {
+test('arquivo .tmp restante (interrupção no meio da escrita) não quebra o store', async () => {
   const { dir, store } = tempStore();
   try {
     fs.writeFileSync(path.join(dir, 'items.json'), JSON.stringify([{ id: 'ok' }]), 'utf8');

@@ -6,6 +6,20 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.33] — 2026-12-05
+
+**Fix(Critical): Remoção do bloqueio de dry-run e implementação de cliques reais no Playwright (Indeed/Gupy/LinkedIn).**
+
+### Fixed
+
+- **Fim do `dryRun: true` fixo na UI**: a candidatura com IA (`/vagas`) enviava o corpo com `dryRun: true` hardcoded — o toggle "Real Mode" em Configurações era ignorado e nada era enviado de verdade. Agora o corpo **não carrega `dryRun`**: o backend decide pelo `config.json` (lido dinamicamente, com `syncLiveConfig` no worker — sem reiniciar o app).
+- **Clique real no envio**: com `dryRun === false` o `BasePortalScraper.autoApply` preenche, tira o print de histórico e **clicа obrigatoriamente no botão de envio** (`locateSubmit` multi-idioma), retornando `status: 'submitted'`; com `dryRun === true` mantém a regra de ouro (preenche, printa, **não** clica — `status: 'dry_run'`). Se o botão não existe ou o clique falha, o status é `failed` e a mensagem de erro vai para o relatório/log.
+
+### Added
+
+- **Avisos de modo na UI** (`/vagas` e `/candidaturas`): faixa cinza "🧪 Simulação (dry-run): o formulário é preenchido e printed, mas NADA é enviado" vs faixa vermelha "⚠️ MODO REAL: o formulário será preenchido e ENVIADO automaticamente". O botão muda o rótulo conforme o modo.
+- **`fase9-modo-real.mjs`** (9 verificações): contrato ponta a ponta com formulário local — no dry-run o envio **não** acontece (marcador ausente); no modo real o Playwright **clica** e o envio é comprovado pelo marcador gravado + nota "Candidatura enviada." + status `submitted`.
+
 ## [0.1.32] — 2026-12-05
 
 **Fix(Critical): Previne crash no startup (code 1) e expõe stack trace de erros na inicialização dos módulos.**

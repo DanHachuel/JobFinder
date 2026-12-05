@@ -1,7 +1,7 @@
 /**
  * Teste E2E da UI (Playwright) da Fase 1: encoding UTF-8, login, proteção de
- * rotas, toggle de dry-run, badge Real Mode, tema light/dark, troca de senha
- * e logout.
+ * rotas, AUSÊNCIA de qualquer controle de modo de ensaio (o produto só
+ * executa ações reais), tema light/dark, troca de senha e logout.
  *
  * Uso: node scripts/manual-tests/fase1-ui-e2e.mjs
  * (o Playwright é uma dependência opcional do projeto)
@@ -133,9 +133,6 @@ try {
   const mojibakeHit = [...rendered.matchAll(/[\u00c0-\u00df][\u0080-\u00bf]|Â§|â€|ð[\u0080-\u00bf]/g)].map((m) => m[0]);
   check('texto renderizado sem mojibake', mojibakeHit.length === 0, mojibakeHit.slice(0, 5).map((h) => JSON.stringify(h)).join(' '));
 
-  const dryBadge = page.locator('header span', { hasText: 'dry-run' });
-  check('badge dry-run aparece no topo', (await dryBadge.count()) > 0);
-
   console.log('\n== Tema light/dark (toggle no header) ==');
   const themeButton = page.getByRole('button', { name: /Alternar para modo/ });
   check('botão de tema está no cabeçalho', (await themeButton.count()) === 1);
@@ -197,29 +194,40 @@ try {
   );
   check('toggle de volta ao tema original', (await htmlTheme()) === initial);
 
-  console.log('\n== Configuracoes: execucao e seguranca ==');
+  console.log('\n== A UI não oferece modo de ensaio ==');
+  // Configurações: nenhum switch/checkbox/rótulo de ensaio ou "modo real".
   await page.click('aside a[href="/configuracoes"]');
   await page.waitForURL('**/configuracoes', { timeout: 8000 });
-  await page.waitForSelector('input[aria-label="Desativar dry-run"]', { timeout: 15000 });
-  const warning = await page.locator('text=/Use com responsabilidade/').isVisible();
-  check('aviso de modo real está presente', warning);
+  await page.waitForSelector('aside', { timeout: 15000 });
+  await page.waitForTimeout(400);
+  const configText = (await page.locator('body').innerText()).toLowerCase();
+  check('Configurações não menciona modo de ensaio', !/dry[-_ ]?run/i.test(configText), configText.match(/.{0,30}dry.{0,30}/i)?.[0] ?? 'sem menção');
+  check('Configurações não oferece "modo real" como opção', !/modo real/i.test(configText));
+  const ensaioSwitch = await page
+    .locator('input[aria-label*="dry-run" i], input[aria-label*="dry run" i], input[aria-label*="real mode" i], button[aria-label*="dry-run" i]')
+    .count();
+  check('nenhum switch/botão de ensaio na tela de Configurações', ensaioSwitch === 0, `${ensaioSwitch} controle(s)`);
 
-  await page.click('input[aria-label="Desativar dry-run"]');
-  await page.waitForSelector('text=Desativar o dry-run?', { timeout: 8000 });
-  check('modal de confirmação é exibido', true);
-  await page.click('text=Sim, ativar modo real');
-  await page.waitForSelector('header span:has-text("Real Mode")', { timeout: 10000 });
-  check('badge Real Mode (vermelho) aparece no topo', true);
+  // Header: nenhum badge âmbar de ensaio nem badge "Real Mode".
+  await page.waitForSelector('header', { timeout: 15000 });
+  const headerText = (await page.locator('header').innerText()).toLowerCase();
+  check('header não tem badge de ensaio nem "Real Mode"', !/dry[-_ ]?run|real mode/i.test(headerText), headerText.replace(/\s+/g, ' ').slice(0, 120));
 
-  const configOnDisk = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-  check('config.json em disco tem dryRun=false', configOnDisk.dryRun === false);
-  const health = await (await fetch(`${APP}/api/health`)).json();
-  check('API confirma dryRun=false (sem restart)', health.dryRun === false);
+  // Vagas: nenhum aviso de ensaio sobre as candidaturas.
+  await page.click('aside a[href="/vagas"]');
+  await page.waitForURL('**/vagas', { timeout: 8000 });
+  await page.waitForSelector('aside', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  const vagasText = (await page.locator('body').innerText()).toLowerCase();
+  check('Vagas não avisa sobre modo de ensaio', !/dry[-_ ]?run|modo de simula/i.test(vagasText));
 
-  // Volta para dry-run (toggle agora rotulado "Ativar dry-run").
-  await page.click('input[aria-label="Ativar dry-run"]');
-  await page.waitForSelector('header span:has-text("dry-run")', { timeout: 10000 });
-  check('badge dry-run volta a aparecer', true);
+  // Candidaturas: idem.
+  await page.click('aside a[href="/vagas/candidaturas"]');
+  await page.waitForURL('**/vagas/candidaturas', { timeout: 8000 });
+  await page.waitForSelector('aside', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  const candidaturasText = (await page.locator('body').innerText()).toLowerCase();
+  check('Candidaturas não avisa sobre modo de ensaio', !/dry[-_ ]?run|modo de simula/i.test(candidaturasText));
 
   console.log('\n== Troca de senha ==');
   await page.fill('#currentPassword', '123456');

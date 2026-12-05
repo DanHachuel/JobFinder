@@ -12,7 +12,7 @@
 import { HttpError } from '../../middleware/errors.mjs';
 import { countThisWeek } from '../../middleware/rateLimiter.mjs';
 import { renderTemplate, sanitizeInvitationMessage } from './templates.mjs';
-import { createLinkedInClient, requireLiveLinkedInClient } from '../linkedin/index.mjs';
+import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
 
 /** Weekly quota state for the UI (Goal Gradient: "X de 100"). */
 export function invitationsQuota(store, config) {
@@ -21,10 +21,11 @@ export function invitationsQuota(store, config) {
   return { used, limit, remaining: Math.max(limit - used, 0), percentage: limit ? Math.round((used / limit) * 100) : 0 };
 }
 
-/** People search through the active client (read-only: simulated results are fine). */
+/** People search through the active channel (real LinkedIn read). */
 export async function searchProfiles(ctx, keyword, options) {
   const { store, logger, config, rateLimiter } = ctx;
-  const { client, mode } = createLinkedInClient({ store, logger, config, rateLimiter });
+  // Busca é uma ação REAL também: sem conta conectada nada é simulado.
+  const { client, mode } = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
   if (!keyword || !String(keyword).trim()) {
     throw new HttpError(400, 'bad_request', 'keyword is required');
   }
@@ -48,7 +49,7 @@ export async function sendInvitations(ctx, input) {
   }
 
   const quota = invitationsQuota(store, config);
-  // Invitations are real actions: with dry-run OFF a channel is mandatory.
+  // Convites são ações REAIS: um canal do LinkedIn conectado é obrigatório.
   const { client, mode } = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
 
   const results = [];
@@ -83,10 +84,10 @@ export async function sendInvitations(ctx, input) {
       sentCount += 1;
       await store.create(
         'connections.json',
-        connectionRecord(profile, sanitized.text, mode, { status: 'sent', simulated: Boolean(result?.simulated) })
+        connectionRecord(profile, sanitized.text, mode, { status: 'sent' })
       );
-      logger.info('outreach', `invitation sent (${mode})`, { profileId: profile.profileId, simulated: Boolean(result?.simulated) });
-      results.push({ profileId: profile.profileId ?? null, name: fullName, status: 'sent', simulated: Boolean(result?.simulated) });
+      logger.info('outreach', `invitation sent (${mode})`, { profileId: profile.profileId });
+      results.push({ profileId: profile.profileId ?? null, name: fullName, status: 'sent' });
     } catch (err) {
       const error = err?.message ?? 'unknown error';
       await store.create(
@@ -111,7 +112,6 @@ function connectionRecord(profile, message, mode, extra) {
     message,
     source: 'invitation',
     sentAt: new Date().toISOString(),
-    simulated: false,
     authMode: mode,
     error: null,
     ...extra,

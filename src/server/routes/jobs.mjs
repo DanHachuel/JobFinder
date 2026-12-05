@@ -13,7 +13,7 @@
  * Fase 4 (dois fluxos separados):
  *   GET  /api/jobs/portals            catálogo de portais (implementados vs stub)
  *   POST /api/jobs/portals/search     busca em portal externo (Indeed/Gupy)
- *   POST /api/jobs/:id/apply-portal   candidatura em portal externo (dry-run: print sem enviar)
+ *   POST /api/jobs/:id/apply-portal   candidatura REAL em portal externo
  *   POST /api/jobs/linkedin/apply     Fluxo A: Easy Apply no LinkedIn (nativo)
  *
  * Tolerância de boot (0.1.31): o motor de portais é carregado via import
@@ -209,7 +209,6 @@ export async function jobsRoutes(ctx) {
       const result = await portals.applyToPortal(ctx, {
         job,
         portalId: req.body?.portalId ?? job.portal,
-        dryRun: req.body?.dryRun,
         answers: req.body?.answers ?? {},
         country: req.body?.country,
       });
@@ -237,7 +236,7 @@ export async function jobsRoutes(ctx) {
       if (!linkedIn) return portalUnavailable(res);
       const job = store.find('jobs.json', req.body?.id ?? '') ?? req.body?.job;
       if (!job?.url) throw notFound('Job');
-      const result = await linkedIn.applyToJob(ctx, { job, dryRun: req.body?.dryRun });
+      const result = await linkedIn.applyToJob(ctx, { job });
       if (job.id) await store.patch('jobs.json', job.id, { status: 'applied' }).catch(() => {});
       res.status(201).json(result);
     })

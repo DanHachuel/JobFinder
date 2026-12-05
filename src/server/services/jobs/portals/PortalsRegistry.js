@@ -48,7 +48,7 @@ export const PORTALS = [
     supportsSearch: true,
     supportsEasyApply: true,
     locale: 'en-US',
-    notes: 'POC desta fase: busca + candidatura assistida (dry-run tira print e não envia).',
+    notes: 'POC desta fase: busca + candidatura assistida (execução real, com print como evidência).',
   },
   {
     id: 'visasponsor-jobs',
@@ -658,7 +658,7 @@ export const PORTALS = [
     supportsSearch: true,
     supportsEasyApply: true,
     locale: 'pt-BR',
-    notes: 'POC desta fase: busca + candidatura assistida (dry-run tira print e não envia).',
+    notes: 'POC desta fase: busca + candidatura assistida (execução real, com print como evidência).',
   },
   {
     id: 'catho',

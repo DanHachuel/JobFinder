@@ -21,7 +21,7 @@ export function outreachRoutes(ctx) {
       const { keyword } = req.body ?? {};
       const { profiles, mode } = await searchProfiles(ctx, keyword, { count: 25 });
       logger.info('outreach', 'profiles search requested', { keyword, found: profiles.length, mode });
-      res.json({ profiles, mode, simulated: profiles.some((p) => p.simulated) });
+      res.json({ profiles, mode });
     })
   );
 

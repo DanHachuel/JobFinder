@@ -435,7 +435,7 @@ async function bootAndObserve(label, { args, port, observeMs, env = {} }) {
 }
 
 // 10) ARQUITETURA 0.1.13: servidor DENTRO do processo do CLI + ambiente
-//     hostil. Destrói o stdout/stderr do launcher (simulando a queda do
+//     hostil. Destrói o stdout/stderr do launcher (reproduzindo a queda do
 //     MobaXterm) e mata o worker à força: o socket do app.listen() mantém
 //     o processo vivo e respondendo HTTP 200 — e o worker é reiniciado.
 {

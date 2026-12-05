@@ -42,7 +42,7 @@ export function dashboardRoutes(ctx) {
       const dmTotalPending = cascades.flatMap((c) => c.steps ?? []).filter((s) => s.status === 'pending').length;
 
       res.json({
-        connection: { mode, connected: mode !== 'dry-run', channel: channel?.label ?? null, authMode: channel?.authMode ?? null },
+        connection: { mode, connected: mode !== 'disconnected', channel: channel?.label ?? null, authMode: channel?.authMode ?? null },
         posts: {
           total: posts.length,
           byStatus: postsByStatus,

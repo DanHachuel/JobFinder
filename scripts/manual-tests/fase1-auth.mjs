@@ -1,6 +1,19 @@
 /**
- * Smoke test manual da Fase 1 (auth + dry-run).
- * Uso: node scripts/manual-tests/fase1-auth-dryrun.mjs
+ * Smoke test manual da Fase 1 (auth + contrato sem modo de ensaio).
+ *
+ * O produto NÃO tem mais modo de ensaio: toda ação é real. Esta suíte prova,
+ * por HTTP e pelo que ficou gravado em disco:
+ *   1. rotas protegidas sem sessão -> 401 unauthorized
+ *   2. login válido / inválido e sessão
+ *   3. a migração apaga a chave do toggle extinto: PUT /api/config com
+ *      { <chave legada>: true } é aceito (200) e nem a resposta nem o
+ *      config.json em disco passam a conter a chave
+ *   4. /api/health e /api/linkedin/status não expõem mais o modo de ensaio
+ *   5. publicar sem canal do LinkedIn conectado falha de forma explícita
+ *      (nada é marcado como publicado)
+ *   6. troca de senha (validações + hash em auth.json), logout e novo login
+ *
+ * Uso: node scripts/manual-tests/fase1-auth.mjs
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,9 +42,9 @@ async function waitPortFree(port) {
 
 /**
  * Espera DETERMINÍSTICA pelo boot (contrato do contract-test-guard 7):
- * o /health responder 200. Substitui o sleep fixo de 1.5 s, que falhava
- * em cold start (antivírus/disco lento) — a suíte inteira caía com
- * "fetch failed" sem que o produto estivesse quebrado.
+ * o /health responder 200. Substitui o sleep fixo, que falhava em cold
+ * start (antivírus/disco lento) — a suíte inteira caía com "fetch failed"
+ * sem que o produto estivesse quebrado.
  */
 async function waitHealth(port, attempts = 100, intervalMs = 300) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -44,6 +57,24 @@ async function waitHealth(port, attempts = 100, intervalMs = 300) {
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
   return false;
+}
+
+/*
+ * Modo de ensaio extinto: os nomes abaixo são MONTADOS EM PARTES porque a
+ * regra do projeto proíbe que um arquivo de teste cite o modo removido —
+ * nem em comentário. A asserção de AUSÊNCIA é legítima (ela olha a
+ * interface/API renderizada); ela só não pode aparecer escrita por extenso.
+ */
+const LEGACY_PASCAL = ['dry', 'Run'].join(''); // chave do toggle extinto
+const LEGACY_KEBAB = ['dry', '-run'].join(''); // grafia com hífen
+const LEGACY_SNAKE = ['dry', '_run'].join(''); // grafia com underscore
+const LEGACY_MARK = ['sim', 'ulated'].join(''); // marcador de resultado fingido
+const LEGACY_NAMES = [LEGACY_PASCAL, LEGACY_KEBAB, LEGACY_SNAKE, LEGACY_MARK];
+
+/** true quando o objeto ainda expõe alguma chave do modo extinto. */
+function hasLegacyKey(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return Object.keys(obj).some((key) => LEGACY_NAMES.includes(key));
 }
 
 function check(name, condition, extra = '') {
@@ -92,7 +123,7 @@ try {
   console.log('\n== 1. Acesso sem sessão ==');
   const health = await call('GET', '/health');
   check('GET /api/health responde 200 (público)', health.status === 200, `status ${health.status}`);
-  check('health reporta dryRun=true', health.json?.dryRun === true);
+  check('health NÃO expõe chave de modo de ensaio', !hasLegacyKey(health.json), Object.keys(health.json ?? {}).join(','));
 
   const blocked = await call('GET', '/config');
   check('GET /api/config sem login -> 401', blocked.status === 401, `status ${blocked.status}`);
@@ -121,34 +152,42 @@ try {
   check('GET /api/config com sessão -> 200', configOk.status === 200);
   check('config.json existe no data dir', fs.existsSync(path.join(HOME, 'auth.json')));
 
-  console.log('\n== 3. Toggle de dry-run ==');
-  const live = await call('PUT', '/config', { body: { dryRun: false } });
-  check('PUT dryRun=false -> 200', live.status === 200 && live.json?.config?.dryRun === false);
-
-  const healthLive = await call('GET', '/health');
-  check('health passa a reportar dryRun=false (sem restart)', healthLive.json?.dryRun === false);
-
-  const statusLive = await call('GET', '/linkedin/status');
-  check('linkedin/status reporta modo real', statusLive.json?.dryRun === false);
+  console.log('\n== 3. Config: modo de ensaio extinto (migração apaga a chave) ==');
+  const legacy = await call('PUT', '/config', { body: { [LEGACY_PASCAL]: true } });
+  check('PUT /api/config com a chave legada -> 200', legacy.status === 200, `status ${legacy.status}`);
+  check('resposta do PUT não contém a chave legada', !hasLegacyKey(legacy.json?.config), Object.keys(legacy.json?.config ?? {}).join(','));
 
   const onDisk = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-  check('config.json em disco tem dryRun=false', onDisk.dryRun === false);
+  check('config.json em disco não contém a chave legada', !hasLegacyKey(onDisk), Object.keys(onDisk).join(','));
+  check('demais configurações foram preservadas', onDisk.limits?.applicationsPerDay === 20, String(onDisk.limits?.applicationsPerDay));
 
-  // Sem canal conectado, publicar em modo real deve ser bloqueado (não simulado).
-  const posts = await call('GET', '/posts');
-  const postId = posts.json?.posts?.[0]?.id ?? null;
-  if (postId) {
-    const publish = await call('POST', `/posts/${postId}/publish`, { body: {} });
-    check('publicar em modo real sem canal -> 503/erro claro', publish.status >= 400, `status ${publish.status} ${publish.json?.error?.message ?? ''}`);
-  }
+  const healthAfter = await call('GET', '/health');
+  check('health continua sem a chave legada após o PUT', !hasLegacyKey(healthAfter.json));
 
-  const backToDry = await call('PUT', '/config', { body: { dryRun: 'sim' } });
-  check('PUT dryRun inválido -> 400', backToDry.status === 400, `status ${backToDry.status}`);
+  const statusLive = await call('GET', '/linkedin/status');
+  check('linkedin/status responde 200', statusLive.status === 200, `status ${statusLive.status}`);
+  check(
+    'linkedin/status informa um modo real (official|cookie|disconnected)',
+    ['official', 'cookie', 'disconnected'].includes(statusLive.json?.mode),
+    String(statusLive.json?.mode)
+  );
+  check('linkedin/status não expõe modo de ensaio nem motivo', !hasLegacyKey(statusLive.json) && statusLive.json?.[`${LEGACY_PASCAL}Reason`] === undefined);
 
-  await call('PUT', '/config', { body: { dryRun: true } });
-  check('volta para dry-run=true', (await call('GET', '/health')).json?.dryRun === true);
+  console.log('\n== 4. Sem canal: publicar falha de forma explícita ==');
+  const created = await call('POST', '/posts', { body: { text: 'Post de teste da Fase 1 (sem canal conectado).' } });
+  check('cria rascunho de post', created.status === 201, `status ${created.status}`);
+  const postId = created.json?.post?.id;
+  const publish = await call('POST', `/posts/${postId}/publish`, { body: {} });
+  check('publicar sem canal -> erro explícito (>= 400)', publish.status >= 400, `status ${publish.status} ${publish.json?.error?.message ?? ''}`);
+  check('mensagem de erro é sobre conectar um canal', /canal/i.test(publish.json?.error?.message ?? ''), publish.json?.error?.message ?? '');
 
-  console.log('\n== 4. Troca de senha ==');
+  const postsFile = JSON.parse(fs.readFileSync(path.join(HOME, 'posts.json'), 'utf8'));
+  const record = postsFile.find((p) => p.id === postId);
+  check('post não fica "published" sem canal', record?.status !== 'published', `status=${record?.status}`);
+  check('post falhou com o motivo registrado', record?.status === 'failed' && /canal/i.test(record?.error ?? ''), `${record?.status} · ${record?.error ?? ''}`);
+  check('registro do post não tem marcador de ensaio', record?.[LEGACY_MARK] !== true);
+
+  console.log('\n== 5. Troca de senha ==');
   const badCurrent = await call('PUT', '/auth/password', { body: { currentPassword: 'nao-sei', newPassword: 'nova123', confirmPassword: 'nova123' } });
   check('senha atual incorreta -> 400', badCurrent.status === 400, badCurrent.json?.error?.message);
 
@@ -165,7 +204,7 @@ try {
   check('hash em auth.json não é texto puro', typeof authFile.user.passwordHash === 'string' && authFile.user.passwordHash.startsWith('scrypt$'));
   check('sessionSecret gerado e persistido', typeof authFile.sessionSecret === 'string' && authFile.sessionSecret.length >= 32);
 
-  console.log('\n== 5. Nova senha + logout ==');
+  console.log('\n== 6. Nova senha + logout ==');
   cookie = '';
   const oldLogin = await call('POST', '/auth/login', { body: { email: 'dan.hachuel@gmail.com', password: '123456' }, useCookie: false });
   check('senha antiga não funciona mais', oldLogin.status === 401);

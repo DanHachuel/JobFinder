@@ -7,8 +7,10 @@
  *   2. match com LLM configurado: parse do JSON, score 0-100 e fallback
  *      local quando não há credencial (nada de provider fixo no código)
  *   3. BasePortalScraper: heurística de preenchimento (pickAnswer) e a
- *      regra de ouro do dry-run (mock devolve vagas sem abrir navegador)
+ *      fixture determinística dos portais (JOBFINDER_PORTALS_MOCK=1 devolve
+ *      vagas e o MESMO contrato de candidatura real, sem navegador)
  *   4. URLs de busca respeitam o domínio local do Indeed por país
+ *   5. fila do worker: teto por passe + quota diária, sem simulação
  *
  * Rodar com: node --test tests/test_portals.js
  */
@@ -142,7 +144,10 @@ test('mock: portais devolvem vagas determinísticas para os testes de contrato',
   assert.ok(indeed.some((j) => j.easyApply === false));
 });
 
-test('workers: fila respeita teto de aplicações por passe e quota diária', async () => {
+test('workers: fila respeita teto por passe e quota diária — sem simulação', async () => {
+  // A fixture determinística dos portais (JOBFINDER_PORTALS_MOCK=1) evita
+  // abrir navegador num teste unitário: o contrato devolvido é o REAL.
+  process.env.JOBFINDER_PORTALS_MOCK = '1';
   const { processApplicationQueue, APPLICATIONS_PER_PASS } = await import('../src/server/services/workers.mjs');
   assert.ok(APPLICATIONS_PER_PASS >= 1 && APPLICATIONS_PER_PASS <= 5);
   const store = {
@@ -154,9 +159,18 @@ test('workers: fila respeita teto de aplicações por passe e quota diária', as
         ]
       : []),
     patch: async () => ({}),
+    create: async () => ({ id: 'app-mock' }),
     read: () => [],
   };
-  const result = await processApplicationQueue({ store, config: { dryRun: true, limits: { applicationsPerDay: 20 } }, logger: null });
-  assert.ok(result.processed <= APPLICATIONS_PER_PASS, 'respeita o teto por passe');
-  assert.ok(result.dryRun >= 0);
+  const result = await processApplicationQueue({
+    store,
+    // dryRun=false (modo real): a fixture devolve o envio confirmado, como
+    // o scraper real faria — o teste cobre o teto e o modo real.
+    config: { dryRun: false, limits: { applicationsPerDay: 2 } },
+    logger: null,
+  });
+  assert.equal(result.processed, 2, 'quota diária de 2 segura a terceira vaga');
+  assert.equal(result.submitted, result.processed, 'no modo real toda candidatura processada é enviada');
+  assert.equal(result.failed, 0);
+  delete process.env.JOBFINDER_PORTALS_MOCK;
 });

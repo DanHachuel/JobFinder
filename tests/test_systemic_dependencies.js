@@ -9,10 +9,11 @@
  *
  * O que cobrir quando implementado:
  *   1. toda rota usada em src/ui/src/pages/*.jsx existe em src/server/routes/
- *   2. campos lidos pela UI existem na resposta da API (config.dryRun, user.email…)
+ *   2. campos lidos pela UI existem na resposta da API (config.limits, user.email…)
  *   3. todo arquivo em DATA_FILES continua sendo lido/escrito só pelo JsonStore
- *   4. alterar config.dryRun reflete em linkedin/index.mjs, publisher, invitations,
- *      cascades e nos badges da UI
+ *   4. nenhuma tela oferece modo de simulação: ações sem canal do LinkedIn
+ *      voltam 503 channel_required (linkedin/index.mjs, publisher, invitations,
+ *      cascades e fila de candidaturas)
  */
 import { test } from 'node:test';
 

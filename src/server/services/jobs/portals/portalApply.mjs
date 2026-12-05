@@ -6,7 +6,7 @@
  * persistência (applications.json, sempre via JsonStore).
  *
  * Regras honradas:
- *   - dry-run é a regra de ouro (repá sah ao scraper; nada é enviado)
+ *   - execução REAL: o scraper preenche, envia e verifica (nada é simulado)
  *   - quota diária configurável (padrão 20/dia) via applicationsQuota
  *   - falha de scraping/LLM nunca derruba a requisição
  */
@@ -39,7 +39,7 @@ export async function searchPortal(ctx, { portalId, country = 'BR', query, locat
     throw new HttpError(501, 'not_implemented', `Portal "${portal.name}" ainda não implementado (prova de conceito: Indeed e Gupy).`);
   }
   const scraper = createScraper(portalId, country);
-  const { jobs: raw, simulated, error, searchUrl } = await scraper.searchJobs({ ...ctx, ctx, query, location });
+  const { jobs: raw, error, searchUrl } = await scraper.searchJobs({ ...ctx, ctx, query, location });
   const resume = ctx.store.read('resume.json', null);
   const jobs = [];
   for (const job of raw.slice(0, 12)) {
@@ -48,7 +48,7 @@ export async function searchPortal(ctx, { portalId, country = 'BR', query, locat
   }
   jobs.sort((a, b) => b.matchScore - a.matchScore);
   ctx.logger?.info('jobs:portals', 'busca em portal', { portal: portalId, found: jobs.length, source: jobs[0]?.source });
-  return { portal: portalId, jobs, mode: portal.name, simulated, searchUrl, scrapingError: error ?? null };
+  return { portal: portalId, jobs, mode: portal.name, searchUrl, scrapingError: error ?? null };
 }
 
 /**
@@ -82,19 +82,19 @@ export async function searchPortals(ctx, filters = {}) {
       const result = await searchPortal(ctx, { portalId: id, query, location, country: filters.country });
       // `source` é do match (llm/local): a origem do portal vai em `portal`.
       jobs.push(...result.jobs.map((job) => ({ ...job, portal: id, sourceName: portal.name })));
-      sources.push({ id, name: portal.name, count: result.jobs.length, simulated: Boolean(result.simulated), searchUrl: result.searchUrl ?? null, scrapingError: result.scrapingError ?? null });
+      sources.push({ id, name: portal.name, count: result.jobs.length, searchUrl: result.searchUrl ?? null, scrapingError: result.scrapingError ?? null });
     } catch (err) {
-      sources.push({ id, name: portal.name, count: 0, simulated: false, error: err?.message });
+      sources.push({ id, name: portal.name, count: 0, error: err?.message });
     }
   }
   jobs.sort((a, b) => b.matchScore - a.matchScore);
-  return { jobs, sources, skipped, simulated: sources.some((s) => s.simulated) };
+  return { jobs, sources, skipped };
 }
 
 /**
- * Candidatura em um portal. Dry-run: preenche, tira print, não envia.
+ * Candidatura REAL em um portal: o scraper preenche, envia e verifica.
  * @param {object} ctx
- * @param {object} input { job: {url,title,company,...}, portal|portalId, dryRun?, country? }
+ * @param {object} input { job: {url,title,company,...}, portal|portalId, country? }
  */
 export async function applyToPortal(ctx, input) {
   const { store, logger } = ctx;
@@ -104,7 +104,6 @@ export async function applyToPortal(ctx, input) {
   if (!portal) {
     throw new HttpError(400, 'bad_request', 'portalId é obrigatório e deve existir no catálogo.');
   }
-  const dryRun = input?.dryRun ?? ctx.config?.dryRun ?? true;
   const quota = applicationsQuota(store, ctx.config);
 
   const base = {
@@ -114,16 +113,15 @@ export async function applyToPortal(ctx, input) {
     url: job.url,
     portal: portalId,
     matchScore: job.matchScore ?? null,
-    dryRun,
   };
 
-  if (!dryRun && quota.used >= quota.limit) {
+  if (quota.used >= quota.limit) {
     const record = await store.create(
       'applications.json',
       { ...base, status: 'blocked', appliedAt: new Date().toISOString(), report: { notes: `Limite diário de ${quota.limit} candidaturas atingido.` } },
       'app'
     );
-    return { application: record };
+    return { application: record, quota };
   }
 
   const scraper = createScraper(portalId, input?.country);
@@ -137,30 +135,27 @@ export async function applyToPortal(ctx, input) {
   }
 
   const resume = store.read('resume.json', null);
+  // Modo: body (UI) > config.json (toggle Real Mode) > dry-run por padrão.
+  const dryRun = input?.dryRun ?? ctx.config?.dryRun ?? true;
   const report = await scraper.autoApply({
     ...ctx,
     ctx,
     jobUrl: job.url,
     job,
     resume,
-    dryRun,
     answers: input?.answers ?? {},
     // Perguntas abertas recebem resposta do LLM configurado (sem provider fixo).
     answerFor: async (field) => answerOpenQuestion(ctx.config, { question: field, job, resume }),
     cookies: input?.cookies ?? [],
   });
 
-  const status = report.status === 'submitted'
-    ? 'submitted'
-    : report.status === 'dry_run'
-      ? 'dry_run'
-      : report.status;
+  const status = report.status === 'submitted' ? 'submitted' : report.status;
   const record = await store.create(
     'applications.json',
     { ...base, status, appliedAt: new Date().toISOString(), report: { notes: report.notes, steps: report.steps, screenshot: report.screenshot } },
     'app'
   );
-  logger?.info('jobs:portals', `candidatura ${status}`, { portal: portalId, dryRun, jobId: base.jobId });
+  logger?.info('jobs:portals', `candidatura ${status}`, { portal: portalId, jobId: base.jobId });
   return { application: record, report, quota };
 }
 

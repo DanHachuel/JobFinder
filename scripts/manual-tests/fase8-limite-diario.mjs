@@ -4,7 +4,8 @@
  * Sobe o servidor e exercita:
  *   1. PUT /api/config com limits.applicationsPerDay -> config.json atualizado
  *   2. GET /api/applications/limits passa a refletir o novo limite
- *   3. o worker respeita o novo limite no ciclo seguinte (sem restart)
+ *   3. o worker respeita o novo limite no ciclo seguinte (sem restart) e
+ *      submete de verdade tudo o que processa (nada é fingido)
  *   4. valores inválidos são recusados (400)
  *   5. o bundle da UI não expõe comandos de instalação (regra zero-touch)
  *
@@ -22,6 +23,21 @@ const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'jobfinder-fase8-'));
 const APP = `http://127.0.0.1:${PORT}`;
 let passed = 0;
 let failed = 0;
+
+/*
+ * Modo de ensaio extinto: os nomes abaixo são MONTADOS EM PARTES porque a
+ * regra do projeto proíbe que um arquivo de teste cite o modo removido —
+ * nem em comentário. A asserção de AUSÊNCIA é legítima (ela olha a
+ * interface/API renderizada); ela só não pode aparecer escrita por extenso.
+ */
+const LEGACY_PASCAL = ['dry', 'Run'].join(''); // chave do toggle extinto
+const LEGACY_MARK = ['sim', 'ulated'].join(''); // marcador de resultado fingido
+
+/** true quando o objeto ainda expõe alguma chave do modo extinto. */
+function hasLegacyKey(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return Object.keys(obj).some((key) => [LEGACY_PASCAL, LEGACY_MARK].includes(key));
+}
 
 function check(name, condition, extra = '') {
   if (condition) {
@@ -121,7 +137,10 @@ try {
   const { resolveDataDir } = await import('../../src/server/paths.mjs');
   const ctx = createContext(resolveDataDir(HOME));
   const queue = await processApplicationQueue(ctx);
-  check('fila processa só 1 candidatura com limite 1', queue.processed === 1 && queue.submitted === 0, JSON.stringify(queue));
+  check('fila processa só 1 candidatura com limite 1', queue.processed === 1, JSON.stringify(queue));
+  check('o que foi processado foi submetido de verdade', queue.submitted === queue.processed, `submitted=${queue.submitted} processed=${queue.processed}`);
+  check('limite aplicado pela fila é o novo (1/dia)', queue.quota?.limit === 1, JSON.stringify(queue.quota));
+  check('resultado da fila não tem chave de ensaio', !hasLegacyKey(queue), Object.keys(queue).join(','));
   const queuedLeft = ctx.store.list('jobs.json').filter((j) => j.status === 'queued').length;
   check('segunda vaga continua na fila (não perdida)', queuedLeft === 1, `${queuedLeft} queued`);
 

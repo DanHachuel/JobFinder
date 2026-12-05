@@ -53,7 +53,6 @@ export default function Conexoes() {
       const data = await api.post('/connections/search', { keyword });
       setProfiles(data.profiles);
       setSelected(new Set());
-      if (data.simulated) toast.info('Dry-run: resultados simulados para você explorar a interface.');
     } catch (err) {
       toast.error(`Busca falhou: ${err.message}`);
     } finally {
@@ -137,7 +136,6 @@ export default function Conexoes() {
                   <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{profile.firstName} {profile.lastName}</p>
                   <p className="truncate text-xs text-gray-500">{profile.headline} · {profile.location}</p>
                 </div>
-                {profile.simulated && <span className="badge bg-indigo-50 text-indigo-500">simulado</span>}
               </li>
             ))}
           </ul>
@@ -166,8 +164,8 @@ export default function Conexoes() {
             {limits && <QuotaBar used={limits.used} limit={limits.limit} label="Convites esta semana" />}
           </div>
           <p className="mt-6 text-xs text-gray-400">
-            Padrão 100 convites por semana (configurável em Configurações). Os envios passam pelo rate limiter central com delays humanos
-            entre cada ação. Dry-run + sem conexão = envio simulado.
+            Padrão 100 convites por semana (configurável em Configurações). Cada ação passa pelo limite semanal e por delays
+            humanos aplicados pelo rate limiter central.
           </p>
         </div>
       </div>
@@ -197,7 +195,7 @@ export default function Conexoes() {
                     </td>
                     <td className="max-w-xs py-3 pr-4 text-xs text-gray-500" title={conn.message}>{conn.message?.slice(0, 70)}</td>
                     <td className="py-3 pr-4">
-                      <StatusBadge status={conn.status} simulated={conn.simulated} />
+                      <StatusBadge status={conn.status} />
                       {conn.error && <p className="mt-1 text-xs text-red-500">{conn.error}</p>}
                     </td>
                     <td className="py-3 text-xs text-gray-500">{formatDateTime(conn.sentAt)}</td>

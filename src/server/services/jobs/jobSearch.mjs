@@ -1,13 +1,14 @@
 /**
  * JobFinder — job search + save/discard (§5.3.2).
  *
- * Search goes through the LinkedIn facade (dry-run when disconnected) and
- * every result is scored against the local resume. Saved/discarded jobs
- * persist in jobs.json with their score and skill gaps.
+ * Search goes through the LINKEDIN CHANNEL (real read since 0.1.33: without
+ * a connected channel it fails with 503 `channel_required` instead of
+ * returning demo data). Every result is scored against the local resume.
+ * Saved/discarded jobs persist in jobs.json with their score and gaps.
  */
 import { HttpError } from '../../middleware/errors.mjs';
 import { matchScore, recommend } from './matcher.mjs';
-import { createLinkedInClient } from '../linkedin/index.mjs';
+import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
 
 /** Build the search filters from the request body. */
 export function buildFilters(body = {}) {
@@ -22,7 +23,8 @@ export function buildFilters(body = {}) {
 /** Run the search and score results against the resume. */
 export async function searchJobs(ctx, filters) {
   const { store, logger, config, rateLimiter } = ctx;
-  const { client, mode } = createLinkedInClient({ store, logger, config, rateLimiter });
+  // Busca é ação REAL: sem conta conectada nada é simulado (503 channel_required).
+  const { client, mode } = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
   if (!filters.title && !filters.keywords) {
     throw new HttpError(400, 'bad_request', 'Informe ao menos o cargo desejado (title).');
   }
@@ -31,7 +33,7 @@ export async function searchJobs(ctx, filters) {
   const jobs = found.map((job) => scoreJob(job, resume));
   jobs.sort((a, b) => b.matchScore - a.matchScore);
   logger.info('jobs', 'job search', { filters, found: jobs.length, mode });
-  return { jobs, mode, simulated: jobs.some((j) => j.simulated) };
+  return { jobs, mode };
 }
 
 /** Attach the match score + gaps to a job. */

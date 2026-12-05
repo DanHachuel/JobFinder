@@ -45,9 +45,7 @@ export default function Dashboard() {
       <div>
         <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100">Olá 👋 bem-vindo ao seu painel</h1>
         <p className="mt-1 text-sm text-gray-500">
-          {data.dryRun
-            ? 'Modo dry-run ativo — tudo é simulado até você conectar o LinkedIn em Integrações e desativar o dry-run.'
-            : 'Modo ativo — as ações serão enviadas de verdade ao LinkedIn.'}
+          Modo ativo — as ações serão enviadas de verdade ao LinkedIn.
         </p>
       </div>
 
@@ -55,7 +53,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           label="Conexão LinkedIn"
-          value={data.connection.connected ? 'Conectado' : 'Dry-run'}
+          value={data.connection.connected ? 'Conectado' : 'Não conectado'}
           hint={`Modo: ${data.connection.mode}${data.connection.channel ? ` · ${data.connection.channel}` : ''}`}
           icon={Wifi}
           tone={data.connection.connected ? 'text-green-600' : 'text-amber-600'}
@@ -117,7 +115,6 @@ export default function Dashboard() {
             <DoughnutChart
               data={[
                 { label: 'Enviadas', value: appStatus.submitted ?? 0, color: '#3b82f6' },
-                { label: 'Dry-run', value: appStatus.dry_run ?? 0, color: '#a5b4fc' },
                 { label: 'Intervenção', value: appStatus.needs_intervention ?? 0, color: '#f59e0b' },
                 { label: 'Falhas', value: appStatus.failed ?? 0, color: '#ef4444' },
               ]}
@@ -134,8 +131,8 @@ export default function Dashboard() {
             <ChecklistItem done={Boolean(data.connection.connected)} label="Conectar o LinkedIn (API oficial ou cookies)">
               <Link to="/integracoes" className="text-indigo-600 hover:text-indigo-800">Abrir Integrações</Link>
             </ChecklistItem>
-            <ChecklistItem done={!data.dryRun} label="Desativar o dry-run em Configurações">
-              <Link to="/config" className="text-indigo-600 hover:text-indigo-800">Abrir Configurações</Link>
+            <ChecklistItem done={Boolean(data.connection.connected)} label="Conectar o LinkedIn em Integrações">
+              <Link to="/integracoes" className="text-indigo-600 hover:text-indigo-800">Abrir Integrações</Link>
             </ChecklistItem>
             <ChecklistItem done={Boolean(data.jobs.resumeLoaded)} label="Enviar seu currículo para o match de vagas">
               <Link to="/vagas" className="text-indigo-600 hover:text-indigo-800">Enviar currículo</Link>

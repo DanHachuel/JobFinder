@@ -5,7 +5,6 @@ const STATUS_TONES = {
   sent: 'bg-green-100 text-green-800',
   submitted: 'bg-green-100 text-green-800',
   active: 'bg-green-100 text-green-800',
-  dry_run: 'bg-indigo-100 text-indigo-700',
   draft: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
   scheduled: 'bg-amber-100 text-amber-800',
   pending: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200',
@@ -21,7 +20,6 @@ const STATUS_TONES = {
   applied: 'bg-indigo-100 text-indigo-700',
   untested: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300',
   inactive: 'bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300',
-  simulated: 'bg-indigo-100 text-indigo-700',
 };
 
 const STATUS_LABELS = {
@@ -29,7 +27,6 @@ const STATUS_LABELS = {
   sent: 'Enviado',
   submitted: 'Enviada',
   active: 'Ativo',
-  dry_run: 'Dry-run',
   draft: 'Rascunho',
   scheduled: 'Agendado',
   pending: 'Pendente',
@@ -45,17 +42,15 @@ const STATUS_LABELS = {
   applied: 'Candidatado',
   untested: 'Não testado',
   inactive: 'Inativo',
-  simulated: 'Simulado',
 };
 
-export function StatusBadge({ status, simulated }) {
+export function StatusBadge({ status }) {
   const tone = STATUS_TONES[status] ?? 'bg-gray-100 text-gray-600';
   const label = STATUS_LABELS[status] ?? status;
   return (
     <span className={`badge ${tone}`}>
       {status === 'failed' && <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-red-500" />}
       {label}
-      {simulated && status !== 'dry_run' && ' · simulado'}
     </span>
   );
 }

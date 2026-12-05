@@ -145,15 +145,13 @@ export default function Integracoes() {
           <div className="mt-2 flex items-center gap-2">
             <span className={`badge ${connected ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
               <span className={`mr-1.5 inline-block h-2 w-2 rounded-full ${connected ? 'bg-green-500' : 'bg-amber-500'}`} />
-              {connected ? status.mode === 'official' ? 'API Oficial' : 'Cookies de sessão' : 'Dry-run (sem canal)'}
+              {connected ? status.mode === 'official' ? 'API Oficial' : 'Cookies de sessão' : 'Não conectado'}
             </span>
           </div>
           <p className="mt-3 text-xs text-gray-400">
-            {status?.dryRun
-              ? status?.dryRunReason === 'global-dry-run'
-                ? 'Canal conectado, mas o dry-run global está ativo em Configurações.'
-                : 'Nenhum canal conectado — tudo está sendo simulado.'
-              : 'Modo ativo: as ações serão enviadas ao LinkedIn.'}
+            {connected
+              ? 'Canal conectado — as ações serão enviadas de verdade ao LinkedIn.'
+              : 'Nenhum canal conectado — use a API Oficial ou os cookies abaixo para enviar as ações.'}
           </p>
         </div>
 

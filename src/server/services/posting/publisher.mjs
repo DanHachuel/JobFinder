@@ -4,10 +4,10 @@
  * Publishes through the unified LinkedIn facade (official API when a
  * channel with OAuth is active, cookie fallback otherwise). Records the
  * result in posts.json: published | failed, with the LinkedIn post id and
- * the simulation flag for dry-run.
+ * the active LinkedIn channel (real actions only since 0.1.33).
  */
 import { sanitizePostText, LINKEDIN_POST_LIMIT } from './generator.mjs';
-import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
+import { clientForAction } from '../linkedin/index.mjs';
 
 /** Validate a draft before publishing. Throws HttpError on problems. */
 export function assertPublishable(post) {
@@ -52,21 +52,22 @@ export async function publishPost(ctx, postId) {
   await store.patch('posts.json', postId, { status: 'publishing', error: null, updatedAt: new Date().toISOString() });
   store.invalidate('posts.json');
 
-  let mode = 'dry-run';
+  let mode = null;
   try {
-    // Publishing is a real action: with dry-run OFF a channel is mandatory.
-    const live = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
+    // Ação REAL: canal do LinkedIn obrigatório (nada é simulado desde 0.1.33).
+    // Ação REAL: canal do LinkedIn obrigatório (nada é simulado desde 0.1.33).
+    // DOIS MODOS: dry-run ATIVO publica simulado; dry-run OFF exige canal.
+    const live = clientForAction({ store, logger, config, rateLimiter });
     mode = live.mode;
     const result = await live.client.createPost({ text });
     const updated = await store.patch('posts.json', postId, {
       status: 'published',
       publishedAt: new Date().toISOString(),
       linkedinPostId: result?.id ?? result?.value?.entityUrn ?? null,
-      simulated: Boolean(result?.simulated),
       authMode: mode,
       error: null,
     });
-    logger.info('posting', `post published (${mode}${result?.simulated ? ' dry-run' : ''})`, { postId, chars: text.length });
+    logger.info('posting', `post published (${mode})`, { postId, chars: text.length });
     return { post: updated, result };
   } catch (err) {
     const updated = await store.patch('posts.json', postId, {

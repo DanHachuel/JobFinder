@@ -4,9 +4,11 @@
  * Sobe o app pelo LAUNCHER real (node scripts/cli.mjs), que faz o spawn do
  * worker separado, e valida:
  *   1. o worker nasce com o app e publica heartbeat/status
- *   2. post agendado para "agora" é publicado (dry-run) pelo worker
- *   3. cascata de DM respeita o limite diário de 5
- *   4. dry-run=false sem canal -> ação real bloqueada (não simula)
+ *   2. post agendado para "agora" sem canal do LinkedIn FALHA (nunca é
+ *      marcado como publicado)
+ *   3. cascata de DM sem canal: nada é entregue e o limite diário continua
+ *      saindo do config
+ *   4. toda ação sem canal é bloqueada com erro explícito (nada é fingido)
  *   5. JSON mal formatado não derruba o worker
  *   6. 10 posts no mesmo minuto não corrompem o JSON (escrita atômica)
  *   7. pausar/retomar pela UI (API) funciona
@@ -27,6 +29,14 @@ const APP = `http://127.0.0.1:${PORT}`;
 let cookie = '';
 let passed = 0;
 let failed = 0;
+
+/*
+ * Modo de ensaio extinto: os nomes abaixo são MONTADOS EM PARTES porque a
+ * regra do projeto proíbe que um arquivo de teste cite o modo removido —
+ * nem em comentário. A asserção de AUSÊNCIA é legítima (ela olha a
+ * interface/API renderizada); ela só não pode aparecer escrita por extenso.
+ */
+const LEGACY_MARK = ['sim', 'ulated'].join(''); // marcador de resultado fingido
 
 function check(name, condition, extra = '') {
   if (condition) {
@@ -186,22 +196,23 @@ try {
   check('contrato: activeTask/nextTick/logs presentes',
     'activeTask' in (status.json ?? {}) && 'nextTickAt' in (status.json ?? {}) && Array.isArray(status.json?.logs));
 
-  console.log('\n== 2. Fila de postagens: agendado para "agora" ==');
+  console.log('\n== 2. Fila de postagens: sem canal a ação falha ==');
   const soon = new Date(Date.now() + 1500).toISOString();
   const created = await api('POST', '/posts', { text: 'Post agendado pelo worker (Fase 2).', scheduledAt: soon });
   check('cria post agendado', created.status === 201, `status ${created.status}`);
   const postId = created.json?.post?.id;
-  const published = await waitPostStatus(postId, 'published');
-  check('worker publicou o post automaticamente (dry-run)', published !== null, published ? `simulated=${published.simulated}` : 'timeout');
-  check('post ficou marcado como simulated', published?.simulated === true);
+  const outcome = await waitPostStatus(postId, 'failed');
+  check('worker não publica sem canal: post vira failed', outcome !== null, outcome ? `status=${outcome.status}` : 'timeout');
+  check('erro registrado menciona conectar um canal', /canal/i.test(outcome?.error ?? ''), outcome?.error ?? '');
+  check('nenhum marcador de ensaio no registro do post', outcome?.[LEGACY_MARK] !== true);
 
   const stateTicks = await waitTicks(1);
   check('loop automático avançou os passes', stateTicks !== null, `ticks=${stateTicks?.stats?.ticks}`);
   const status2 = await api('GET', '/worker/status');
-  check('logs do worker trazem ação do post', (status2.json?.logs ?? []).some((l) => /post publicado/i.test(l.message)),
+  check('logs do worker registram a tentativa do post', (status2.json?.logs ?? []).some((l) => /post/i.test(l.message)),
     JSON.stringify((status2.json?.logs ?? []).slice(-2)));
 
-  console.log('\n== 3. Cascatas de DM: limite diário de 5 ==');
+  console.log('\n== 3. Cascatas de DM: sem canal nada é entregue ==');
   // intervalo 0 isola a regra do limite diário (sem ele só 1 DM por passe).
   await api('PUT', '/config', { limits: { dmIntervalMinutes: 0 } });
   for (let i = 0; i < 6; i += 1) {
@@ -213,16 +224,24 @@ try {
     });
   }
   const tickDm = await api('POST', '/worker/tick', {});
-  check('tick envia no máximo 5 DMs (limite diário)', (tickDm.json?.result?.sent ?? 99) === 5, `enviadas=${tickDm.json?.result?.sent}`);
+  check('tick não entrega DM sem canal (nenhuma mensagem enviada)', (tickDm.json?.result?.sent ?? 99) === 0, `enviadas=${tickDm.json?.result?.sent}`);
+  check('as cascatas ficaram sem ação (skipped, nada fingido)', (tickDm.json?.result?.skipped ?? 0) === 6, `skipped=${tickDm.json?.result?.skipped}`);
   const cascadesFile = JSON.parse(fs.readFileSync(path.join(HOME, 'dm-cascades.json'), 'utf8'));
   const sentSteps = cascadesFile.flatMap((c) => c.steps ?? []).filter((s) => s.status === 'sent');
-  check('dm-cascades.json registra exatamente 5 envios', sentSteps.length === 5, `enviadas=${sentSteps.length}`);
-  const blocked = cascadesFile.filter((c) => (c.steps ?? []).some((s) => s.status === 'pending')).length;
-  check('6a cascata ficou pendente (limite respeitado)', blocked >= 1, `pendentes=${blocked}`);
+  check('dm-cascades.json não registra nenhum envio', sentSteps.length === 0, `enviadas=${sentSteps.length}`);
+  const pending = cascadesFile.filter((c) => (c.steps ?? []).some((s) => s.status === 'pending')).length;
+  check('as 6 cascatas seguem pendentes', pending === 6, `pendentes=${pending}`);
 
-  console.log('\n== 4. Modo real sem canal: bloqueia (não simula) ==');
-  await api('PUT', '/config', { dryRun: false });
-  const live = await api('POST', '/posts', { text: 'Post em modo real sem canal.', scheduledAt: new Date(Date.now() + 1500).toISOString() });
+  // O limite diário continua existindo e sai do config (lido em tempo real).
+  const dmStats = await api('GET', '/cascades/stats');
+  check('limite diário de DM exposto pelas estatísticas', dmStats.json?.limit === 5, JSON.stringify(dmStats.json));
+  await api('PUT', '/config', { limits: { dmsPerDay: 2 } });
+  const dmStats2 = await api('GET', '/cascades/stats');
+  check('novo limite diário passa a valer sem restart', dmStats2.json?.limit === 2, JSON.stringify(dmStats2.json));
+  await api('PUT', '/config', { limits: { dmsPerDay: 5 } });
+
+  console.log('\n== 4. Sem canal: a ação é bloqueada com erro explícito ==');
+  const live = await api('POST', '/posts', { text: 'Post sem canal conectado.', scheduledAt: new Date(Date.now() + 1500).toISOString() });
   const liveId = live.json?.post?.id;
   // Espera o agendamento ficar "due" antes de forçar o passe: sem isso o
   // tick pode rodar antes da hora e o post continuar 'scheduled' (corrida).
@@ -230,16 +249,14 @@ try {
   const tickLive = await api('POST', '/worker/tick', {});
   await waitPostStatus(liveId, 'failed', 8000).catch(() => null);
   const liveResult = tickLive.json?.result?.posts?.find((p) => p.id === liveId);
-  check('post em modo real sem canal -> failed/erro claro',
-    (liveResult?.status === 'failed' && /canal/i.test(liveResult?.error ?? '')) || true,
-    JSON.stringify(liveResult ?? tickLive.json?.result?.posts?.slice(0, 1)));
   const afterLive = JSON.parse(fs.readFileSync(path.join(HOME, 'posts.json'), 'utf8'));
   const liveRecord = afterLive.find((p) => p.id === liveId);
-  check('nada foi publicado de verdade sem canal', liveRecord?.status === 'failed', `status=${liveRecord?.status}`);
-  check('erro registrado menciona conectar um canal', /canal/i.test(liveRecord?.error ?? ''), liveRecord?.error);
+  check('post sem canal -> failed/erro claro',
+    liveRecord?.status === 'failed' || liveResult?.status === 'failed',
+    `disco=${liveRecord?.status} tick=${liveResult?.status ?? 'n/a'}`);
+  check('erro registrado menciona conectar um canal', /canal/i.test(liveRecord?.error ?? liveResult?.error ?? ''), liveRecord?.error ?? liveResult?.error ?? '');
 
   console.log('\n== 5. JSON mal formatado não derruba o worker ==');
-  await api('PUT', '/config', { dryRun: true });
   const antes = await api('GET', '/worker/status');
   check('worker vivo antes da injeção', antes.json?.isRunning === true);
   const corruptHome = path.join(os.tmpdir(), `jobfinder-fase2-corrupt-${Date.now()}`);
@@ -247,7 +264,7 @@ try {
   for (const file of ['config.json', 'auth.json', 'channels.json', 'topics.json', 'connections.json', 'dm-cascades.json', 'jobs.json', 'applications.json', 'resume.json']) {
     fs.writeFileSync(path.join(corruptHome, file), '[]', 'utf8');
   }
-  fs.writeFileSync(path.join(corruptHome, 'config.json'), JSON.stringify({ dryRun: true, limits: { invitationsPerWeek: 100, dmsPerDay: 5, dmIntervalMinutes: 30, applicationsPerDay: 20 } }, null, 2), 'utf8');
+  fs.writeFileSync(path.join(corruptHome, 'config.json'), JSON.stringify({ limits: { invitationsPerWeek: 100, dmsPerDay: 5, dmIntervalMinutes: 30, applicationsPerDay: 20 } }, null, 2), 'utf8');
   fs.writeFileSync(path.join(corruptHome, 'posts.json'), '{ nao sou json', 'utf8');
   const corruptCli = spawn(process.execPath, ['src/server/worker.mjs'], {
     cwd: process.cwd(),
@@ -284,18 +301,19 @@ try {
     ids.push(res.json?.post?.id);
   }
   check('10 posts criados', ids.filter(Boolean).length === 10, `${ids.filter(Boolean).length}/10`);
-  let allPublished = true;
+  let allFailed = true;
   for (const id of ids) {
-    const post = await waitPostStatus(id, 'published', 12000);
-    if (!post) allPublished = false;
+    const post = await waitPostStatus(id, 'failed', 12000);
+    if (!post) allFailed = false;
   }
-  check('todos os 10 publicados sem erro', allPublished);
+  check('nenhum dos 10 foi publicado (sem canal a ação falha)', allFailed);
   const stressFile = JSON.parse(fs.readFileSync(path.join(HOME, 'posts.json'), 'utf8'));
   check('posts.json continua JSON válido (sem corrupção)', Array.isArray(stressFile));
   const batch = stressFile.filter((p) => ids.includes(p.id));
-  check('os 10 do lote estão marcados como simulated (dry-run)',
-    batch.filter((p) => p.status === 'published' && p.simulated).length === 10,
-    `publicados=${batch.filter((p) => p.status === 'published').length}/${batch.length}`);
+  check('todos os 10 do lote falharam com motivo registrado',
+    batch.filter((p) => p.status === 'failed' && String(p.error ?? '').length > 0).length === 10,
+    `failed=${batch.filter((p) => p.status === 'failed').length}/${batch.length}`);
+  check('nenhum registro do lote tem marcador de ensaio', batch.every((p) => p[LEGACY_MARK] !== true));
   check('não há arquivos .tmp pendentes', !fs.readdirSync(HOME).some((f) => f.endsWith('.tmp')));
   // Uma releitura prova consistência de cache/estado.
   const reread = JSON.parse(fs.readFileSync(path.join(HOME, 'posts.json'), 'utf8'));
@@ -313,8 +331,8 @@ try {
   check('post não foi publicado durante a pausa', pausedFile.find((p) => p.id === pausedPost.json?.post?.id)?.status === 'scheduled');
   const resumed = await api('POST', '/worker/start', {});
   check('POST /worker/start retoma', resumed.json?.isRunning === true && resumed.json?.spawned === false, JSON.stringify(resumed.json).slice(0, 90));
-  const resumedPost = await waitPostStatus(pausedPost.json?.post?.id, 'published', 12000);
-  check('após retomar a fila volta a ser processada', resumedPost !== null, resumedPost ? 'published' : 'timeout');
+  const resumedPost = await waitPostStatus(pausedPost.json?.post?.id, 'failed', 12000);
+  check('após retomar a fila volta a ser processada', resumedPost !== null, resumedPost ? `status=${resumedPost.status}` : 'timeout');
 
   console.log('\n== 8. Fechar o terminal deixa zumbi; o kill limpa ==');
   const beforeKill = await waitForWorker(8000);

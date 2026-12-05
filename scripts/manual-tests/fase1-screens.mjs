@@ -1,5 +1,5 @@
 /**
- * Capturas de tela da Fase 1 (login, painel, configurações).
+ * Capturas de tela da Fase 1 (login, painel, configurações, vagas).
  * Uso: node scripts/manual-tests/fase1-screens.mjs
  */
 import { spawn } from 'node:child_process';
@@ -48,13 +48,16 @@ try {
   await page.screenshot({ path: path.join(OUT, '2-painel.png') });
 
   await page.click('aside a[href="/configuracoes"]');
-  await page.waitForSelector('input[aria-label="Desativar dry-run"]', { timeout: 15000 });
+  await page.waitForURL('**/configuracoes', { timeout: 15000 });
+  await page.waitForSelector('aside', { timeout: 15000 });
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(OUT, '3-configuracoes.png'), fullPage: true });
 
-  await page.click('input[aria-label="Desativar dry-run"]');
-  await page.waitForSelector('text=Sim, ativar modo real', { timeout: 8000 });
-  await page.screenshot({ path: path.join(OUT, '4-modal-real.png') });
+  await page.click('aside a[href="/vagas"]');
+  await page.waitForURL('**/vagas', { timeout: 15000 });
+  await page.waitForSelector('aside', { timeout: 15000 });
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: path.join(OUT, '4-vagas.png'), fullPage: true });
 
   console.log(`Screenshots em: ${OUT}`);
 } finally {

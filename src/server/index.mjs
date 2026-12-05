@@ -8,7 +8,7 @@
  *   JOBFINDER_DATA_DIR   data directory (default ~/.jobfinder)
  *   JOBFINDER_PORT       port (default 4040, or config.json "port")
  *   JOBFINDER_HOST       bind address (default 127.0.0.1, or config.json "host")
- *   JOBFINDER_DRY_RUN=1  force dry-run mode (no real external actions)
+ *   JOBFINDER_DRY_RUN=1  (removido na 0.1.33 — não existe mais modo de simulação)
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -126,11 +126,6 @@ export async function start() {
   const { store, logger, config, auth } = context;
   activeLogger = logger;
 
-  if (process.env.JOBFINDER_DRY_RUN === '1') {
-    context.config.dryRun = true;
-    logger.warn('startup', 'dry-run mode forced by JOBFINDER_DRY_RUN=1');
-  }
-
   const app = await createApp(context);
 
   const port = Number(process.env.JOBFINDER_PORT) || Number(config.port) || 4040;
@@ -146,11 +141,6 @@ export async function start() {
       console.log('(UI build not found — run "npm run build" or use "npm run dev")');
     }
     console.log(`Data directory: ${dataDir}`);
-    if (context.config.dryRun) {
-      console.log('DRY-RUN mode: no real LinkedIn actions will be sent.');
-    } else {
-      console.log('REAL MODE: live LinkedIn actions are enabled (dry-run is OFF).');
-    }
     // Credentials are NEVER printed to the terminal (security): the local
     // account is managed in the UI (Configurações → Segurança). A dangling
     // `Login:` line here leaked the default e-mail/password to every console.

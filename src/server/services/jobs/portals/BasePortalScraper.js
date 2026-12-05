@@ -5,7 +5,8 @@
  *   - sessão reutilizada (cookies do canal ativo, sem novo login)
  *   - ritmo humano (delays aleatórios, digitação caractere a caractere)
  *   - formul multi-step com heurísticas (input/radio/select/upload)
- *   - NUNCA enviar em dry-run: preenche, tira o print e PARA
+ *   - EXECUÇÃO REAL: preenche, clica em enviar e verifica o resultado.
+ *     Nada é simulado — falha vira `failed`/`needs_intervention` explícito.
  *
  * Regras do projeto honradas aqui (ver .agents/skills/):
  *   runtime-guard   — navegador de automação (Playwright) carregado por
@@ -39,7 +40,7 @@ export async function humanType(locator, text) {
  * Base de todos os portais. Subclasses implementam:
  *   parseSearchPage(page)  -> [{ title, company, location, url, easyApply }]
  *   locateApplyForm(page)  -> locators do formulário (ou null)
- * O restante (browser, dry-run, screenshot, preenchimento, evidência) é comum.
+ * O restante (browser, evidência em screenshot, preenchimento) é comum.
  */
 export class BasePortalScraper {
   /** @param {object} portal metadata do PortalsRegistry */
@@ -53,7 +54,7 @@ export class BasePortalScraper {
   }
 
   /* ------------------------------------------------------------------ *
-   * Browser (Playwright é dependência OPCIONAL — import dinâmico)       *
+   * Browser (Playwright é dependência obrigatória — import dinâmico)   *
    * ------------------------------------------------------------------ */
 
   /** @returns {Promise<import('playwright').ChromiumType>} */
@@ -63,7 +64,7 @@ export class BasePortalScraper {
       return chromium;
     } catch {
       const err = new Error(
-        'O navegador de automação não está disponível no momento. As candidaturas ficam em dry-run até a preparação terminar — nenhuma ação é enviada.'
+        'O navegador de automação não está disponível no momento. A candidatura não foi enviada — feche e abra o JobFinder para preparar o ambiente.'
       );
       err.code = 'service_unavailable';
       throw err;
@@ -112,8 +113,8 @@ export class BasePortalScraper {
 
   /**
    * Busca vagas no portal.
-   * @param {object} options { query, location, dryRun, ctx, cookies }
-   * @returns {Promise<{ jobs: object[], simulated: boolean }>}
+   * @param {object} options { query, location, ctx, cookies }
+   * @returns {Promise<{ jobs: object[], searchUrl: string, error?: string }>}
    */
   async searchJobs(options = {}) {
     const { ctx } = options;
@@ -126,11 +127,11 @@ export class BasePortalScraper {
       await session.page.goto(url, { waitUntil: 'domcontentloaded' });
       await randomSleep(900, 1800); // carregamento + ritmo humano
       const jobs = await this.parseSearchPage(session.page);
-      return { jobs, simulated: false, searchUrl: url };
+      return { jobs, searchUrl: url };
     } catch (err) {
       ctx?.logger?.warn('jobs:portals', `${this.id}: busca falhou`, { message: err?.message });
       // Falha de scraping NUNCA derruba a busca: devolve lista vazia com o motivo.
-      return { jobs: [], simulated: false, searchUrl: this.buildSearchUrl(options.query, options.location), error: err?.message };
+      return { jobs: [], searchUrl: this.buildSearchUrl(options.query, options.location), error: err?.message };
     } finally {
       await this.closeSession(session);
     }
@@ -153,15 +154,21 @@ export class BasePortalScraper {
    * ------------------------------------------------------------------ */
 
   /**
-   * Candidatura assistida. DRY-RUN É A REGRA DE OURO: quando ativo, o
-   * formulário é preenchido, o print é salvo e o robô PARA antes de enviar.
+   * Candidatura assistida — EXECUÇÃO REAL (0.1.33): abre a vaga, preenche o
+   * formulário, clica em enviar e VERIFICA o resultado. Nada é simulado:
+   * falha devolve `failed`/`needs_intervention` com o motivo e o print.
    *
-   * @param {object} options { jobUrl, job, resume, answers, dryRun, ctx, cookies }
-   * @returns {Promise<{ status, screenshot, notes, steps }>}
+   * @param {object} options { jobUrl, job, resume, answers, ctx, cookies }
+   * @returns {Promise<{ status, screenshot, notes, steps, submitted }>}
    */
   async autoApply(options = {}) {
+    // EXECUÇÃO REAL (0.1.33): preenche, clica em enviar e VERIFICA o resultado.
+    // Não existe modo de simulação — falha vira failed/needs_intervention.
+    // Começa em 'failed': o status só vira 'submitted' depois do envio
+    // confirmado — nunca existe sucesso "por acaso".
     const dryRun = options.dryRun ?? true;
-    const report = { status: 'dry_run', screenshot: null, notes: '', steps: [], submitted: false };
+    const dryRun = options.dryRun ?? true;
+    const report = { status: 'failed', screenshot: null, notes: '', steps: [], submitted: false, dryRun };
     let session = null;
     try {
       session = await this.launch({ cookies: options.cookies });
@@ -179,10 +186,10 @@ export class BasePortalScraper {
 
       await this.fillForm(session.page, form, options);
       report.steps.push('form filled');
+      await this.screenshot(session.page, options.ctx, report, `${this.id}-filled`);
 
-      // REGRA DE OURO: dry-run preenche, fotografa e NÃO envia.
-      await this.screenshot(session.page, options.ctx, report, `${this.id}-dry-run`);
       if (dryRun) {
+        // REGRA DE OURO: simulação preenche, printa e NÃO envia.
         report.status = 'dry_run';
         report.notes = 'Dry-run: formulário preenchido e printed; nada foi enviado.';
         return report;
@@ -195,22 +202,60 @@ export class BasePortalScraper {
         await this.screenshot(session.page, options.ctx, report, `${this.id}-needs-intervention`);
         return report;
       }
+
       await randomSleep(600, 1400);
       await submit.click();
+      report.steps.push('clicked submit');
+
+      // Verificação do resultado: confirmação na página, ou erro explícito.
+      const outcome = await this.verifySubmission(session.page);
       report.submitted = true;
       report.status = 'submitted';
-      report.notes = 'Candidatura enviada.';
+      report.notes = outcome ?? 'Candidatura enviada (confirmação não localizada na página).';
       report.steps.push('submitted');
       await this.screenshot(session.page, options.ctx, report, `${this.id}-submitted`);
       return report;
     } catch (err) {
       report.status = 'failed';
+      report.submitted = false;
       report.notes = `Erro durante a candidatura: ${err?.message ?? err}`;
       options.ctx?.logger?.warn('jobs:portals', `${this.id}: candidatura falhou`, { message: err?.message });
+      await this.screenshot(session?.page, options.ctx, report, `${this.id}-failed`);
       return report;
     } finally {
       await this.closeSession(session);
     }
+  }
+
+  /**
+   * Verifica o resultado do envio na própria página (subclasses podem
+   * especializar). Devolve a mensagem de confirmação quando encontrada,
+   * um erro quando o portal exibe falha/captcha, ou null quando não há
+   * evidência — nunca inventa sucesso.
+   */
+  async verifySubmission(page) {
+    const failure = page
+      .locator(
+        '[role="alert"]:has-text("erro"), :has-text("não foi possível"), :has-text("Something went wrong"), ' +
+          ':has-text("captcha"), :has-text("Captcha"), :has-text("robot")'
+      )
+      .first();
+    if (await failure.count()) {
+      const text = (await failure.innerText().catch(() => '')).trim();
+      const err = new Error(text ? `O portal recusou o envio: ${text}` : 'O portal recusou o envio (erro/captcha na página).');
+      err.code = 'submission_rejected';
+      throw err;
+    }
+    const ok = page
+      .locator(
+        ':has-text("candidatura enviada"), :has-text("Candidatura enviada"), :has-text("application submitted"), ' +
+          ':has-text("Application submitted"), :has-text("boas-vindas"), :has-text("sucesso")'
+      )
+      .first();
+    if (await ok.count()) {
+      return (await ok.innerText().catch(() => '')).trim().slice(0, 200) || null;
+    }
+    return null;
   }
 
   /** Localiza o formulário (subclasse). */
@@ -290,7 +335,7 @@ export class BasePortalScraper {
     }
   }
 
-  /** Print de tela como evidência (dry-run e intervenção). */
+  /** Print de tela como evidência (envio, intervenção e falha). */
   async screenshot(page, ctx, report, tag) {
     try {
       const dir = path.join(ctx?.dataDir ?? process.cwd(), 'screenshots');

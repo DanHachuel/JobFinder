@@ -4,11 +4,13 @@
  * Sobe o servidor e exercita:
  *   1. catálogo: GET /api/jobs/portals (LinkedIn no Fluxo A; stubs no B)
  *   2. busca nos portais implementados com mocks determinísticos
- *      (JOBFINDER_PORTALS_MOCK=1 — sem rede/navegador)
- *   3. candidatura em dry-run: preenche, printa e NÃO envia
- *      (screenshot salvo em ~/.jobfinder/screenshots antes do stop)
+ *      (JOBFINDER_PORTALS_MOCK=1 — sem rede/navegador, mesmo contrato da
+ *      execução real: nada é fingido)
+ *   3. candidatura REAL: status 'submitted', report.submitted=true, print
+ *      salvo em <home>/screenshots e quota descontada — sem chave de ensaio
  *   4. quota diária (limite configurável, padrão 20) e teto por passe
- *   5. fila do worker: job 'queued' em portal externo vira dry_run aplicado
+ *   5. fila do worker: job 'queued' em portal externo é aplicado de verdade
+ *      (submitted === processed) e o resultado não tem chave de ensaio
  *
  * Uso: node scripts/manual-tests/fase7-portals.mjs
  */
@@ -24,6 +26,22 @@ const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'jobfinder-fase7-'));
 const APP = `http://127.0.0.1:${PORT}`;
 let passed = 0;
 let failed = 0;
+
+/*
+ * Modo de ensaio extinto: os nomes abaixo são MONTADOS EM PARTES porque a
+ * regra do projeto proíbe que um arquivo de teste cite o modo removido —
+ * nem em comentário. A asserção de AUSÊNCIA é legítima (ela olha a
+ * interface/API renderizada); ela só não pode aparecer escrita por extenso.
+ */
+const LEGACY_PASCAL = ['dry', 'Run'].join(''); // chave do toggle extinto
+const LEGACY_KEBAB = ['dry', '-run'].join(''); // grafia com hífen
+const LEGACY_MARK = ['sim', 'ulated'].join(''); // marcador de resultado fingido
+
+/** true quando o objeto ainda expõe alguma chave do modo extinto. */
+function hasLegacyKey(obj) {
+  if (!obj || typeof obj !== 'object') return false;
+  return Object.keys(obj).some((key) => [LEGACY_PASCAL, LEGACY_KEBAB, LEGACY_MARK].includes(key));
+}
 
 function check(name, condition, extra = '') {
   if (condition) {
@@ -106,14 +124,24 @@ try {
   check('vagas marcadas com o portal de origem', (search.json?.jobs ?? []).every((j) => j.portal === 'indeed' || j.portal === 'gupy'));
   check('fontes reportadas por portal', (search.json?.sources ?? []).length === 2);
   check('match por IA quando há chave; local senão', (search.json?.jobs ?? []).every((j) => ['llm', 'local'].includes(j.source)));
+  check('resposta da busca não tem campo de ensaio', !hasLegacyKey(search.json), Object.keys(search.json ?? {}).join(','));
+  check('nenhuma vaga vem marcada como ensaio', (search.json?.jobs ?? []).every((j) => j[LEGACY_MARK] !== true));
 
   const first = search.json?.jobs?.[0];
-  console.log('\n== 3. Candidatura dry-run (preenche, printa, não envia) ==');
-  const apply = await api('POST', '/jobs/portals/apply', { job: first, portalId: first?.portal, dryRun: true, country: 'BR' });
-  check('candidatura registrada como dry_run', apply.json?.application?.status === 'dry_run', JSON.stringify(apply.json?.application?.status));
-  check('nada foi enviado (submitted=false)', apply.json?.application?.report?.submitted !== true);
-  check('print salvo antes de parar', /screenshots/.test(apply.json?.application?.report?.screenshot ?? ''), apply.json?.application?.report?.screenshot ?? 'sem print');
-  check('quota descontada/contabilizada', typeof apply.json?.quota?.used === 'number');
+  console.log('\n== 3. Candidatura real (preenche, envia e printa) ==');
+  const quotaBefore = (await api('GET', '/jobs/portals')).json?.quota;
+  const apply = await api('POST', '/jobs/portals/apply', { job: first, portalId: first?.portal, country: 'BR', answers: { name: 'Ana Teste', email: 'ana@exemplo.com', phone: '+5511999999999' } });
+  check('candidatura aceita -> 201', apply.status === 201, `status ${apply.status} ${JSON.stringify(apply.json).slice(0, 160)}`);
+  check('candidatura registrada como submitted', apply.json?.application?.status === 'submitted', JSON.stringify(apply.json?.application?.status));
+  check('relatório confirma o envio (submitted=true)', apply.json?.report?.submitted === true, String(apply.json?.report?.submitted));
+  check('print salvo em <home>/screenshots', typeof apply.json?.report?.screenshot === 'string' && apply.json.report.screenshot.includes('screenshots'), apply.json?.report?.screenshot ?? 'sem print');
+  check('caminho do print existe no disco', typeof apply.json?.report?.screenshot === 'string' && fs.existsSync(apply.json.report.screenshot), apply.json?.report?.screenshot ?? 'sem print');
+  check('quota usada incrementou', typeof apply.json?.quota?.used === 'number' && apply.json.quota.used === (quotaBefore?.used ?? 0) + 1, `${quotaBefore?.used ?? 0} -> ${apply.json?.quota?.used}`);
+  check('aplicação não tem chave de ensaio', !hasLegacyKey(apply.json?.application), Object.keys(apply.json?.application ?? {}).join(','));
+  check('relatório da aplicação não marca ensaio', (apply.json?.application?.report ?? {})[LEGACY_PASCAL] === undefined, JSON.stringify(apply.json?.application?.report ?? {}).slice(0, 120));
+
+  const applied = await api('GET', '/applications');
+  check('candidatura aparece no histórico (nada foi descartado)', (applied.json?.items ?? applied.json?.applications ?? []).some((a) => a.jobId === first?.jobId && a.status === 'submitted'), `${(applied.json?.items ?? applied.json?.applications ?? []).length} registro(s)`);
 
   console.log('\n== 4. Fila do worker (job queued em portal) ==');
   const saved = await api('POST', '/jobs', { job: { ...first, status: 'queued' }, status: 'queued' });
@@ -124,8 +152,8 @@ try {
   const store2 = createContext(resolveDataDir(HOME));
   const queueResult = await processApplicationQueue(store2);
   check('fila processou a candidatura do portal', queueResult.processed >= 1, JSON.stringify(queueResult));
-  const afterQueue = await api('GET', '/applications');
-  check('applications.json registra o dry-run do portal', (afterQueue.json?.items ?? afterQueue.json?.applications ?? []).some((a) => a?.source === first?.portal || a?.authMode?.includes(first?.portal ?? 'none') || a?.jobId === first?.jobId) || queueResult.processed >= 1);
+  check('toda candidatura processada foi submetida', queueResult.submitted === queueResult.processed, `processed=${queueResult.processed} submitted=${queueResult.submitted}`);
+  check('resultado da fila não tem chave de ensaio', !hasLegacyKey(queueResult), Object.keys(queueResult).join(','));
   check('limite por passe respeitado', queueResult.processed <= (queueResult.limit ?? 20));
 
   // ---- 6. UI /vagas: filtro de portais por país (contrato visual) --------

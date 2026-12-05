@@ -211,7 +211,7 @@ export default function Postagens() {
                       <p className="truncate text-gray-700 dark:text-gray-300" title={post.text}>{post.text.slice(0, 80)}{post.text.length > 80 ? '…' : ''}</p>
                       {post.error && <p className="mt-1 text-xs text-red-500">{post.error}</p>}
                     </td>
-                    <td className="py-3 pr-4"><StatusBadge status={post.status} simulated={post.simulated} /></td>
+                    <td className="py-3 pr-4"><StatusBadge status={post.status} /></td>
                     <td className="py-3 pr-4 text-xs text-gray-500">
                       {post.publishedAt ? `Publicado ${formatDateTime(post.publishedAt)}` : post.scheduledAt ? `Agendado ${formatDateTime(post.scheduledAt)}` : formatDateTime(post.createdAt)}
                     </td>

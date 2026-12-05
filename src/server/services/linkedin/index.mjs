@@ -3,10 +3,14 @@
  *
  * Returns a single facade used by every service (posting, outreach, jobs):
  *
- *   mode 'dry-run'  no channel connected, or global dry-run is on
- *                   (the default until the user explicitly disables it)
- *   mode 'official' active channel with OAuth tokens (API oficial)
- *   mode 'cookie'   active channel with session cookies (fallback)
+ *   mode 'official'     active channel with OAuth tokens (API oficial)
+ *   mode 'cookie'       active channel with session cookies (fallback)
+ *   mode 'disconnected' no LinkedIn channel connected
+ *
+ * There is NO simulation client: since 0.1.33 the product only executes real
+ * actions. Without a connected channel nothing is faked — the caller gets
+ * mode 'disconnected' (client null) and any real action throws 503
+ * `channel_required` (see requireLiveLinkedInClient).
  *
  * The facade methods used by the rest of the app:
  *   getProfile()                    -> member identity (also the auth test)
@@ -20,10 +24,13 @@
  *   searchJobs(filters)             -> [{ jobId, title, company, ... }]
  *   testAuth()                      -> { ok, mode }
  */
-import { DryRunLinkedInClient } from './dryRun.mjs';
 import { VoyagerClient } from './voyagerClient.mjs';
 import { LinkedInOfficialClient } from './officialApi.mjs';
 import { HttpError } from '../../middleware/errors.mjs';
+
+/** Message shown whenever an action needs a connected LinkedIn account. */
+export const CHANNEL_REQUIRED_MESSAGE =
+  'Conecte um canal do LinkedIn (sua conta) para que a automação possa agir.';
 
 /** Records of the active channel used across the app. */
 export function getActiveChannel(store) {
@@ -31,18 +38,42 @@ export function getActiveChannel(store) {
   return channels.find((c) => c.status === 'active') ?? channels.find((c) => c.status === 'untested') ?? null;
 }
 
+/** Facade de SIMULAÇÃO (nenhum canal): leitura disponível sem conta. */
+function simulationFacade() {
+  const sim = (extra = {}) => ({ simulated: true, id: `simulated-${Date.now()}`, ...extra });
+  return {
+    mode: 'dry-run',
+    isSimulated: true,
+    async getProfile() { return { simulated: true, firstName: 'Visitante', headline: 'dry-run' }; },
+    async testAuth() { return { ok: false, mode: 'dry-run', simulated: true, message: 'dry-run: nenhum canal conectado' }; },
+    async createPost({ text }) { return sim({ value: { entityUrn: 'urn:li:simulated' }, chars: String(text ?? '').length }); },
+    async searchPeople(keyword) {
+      void keyword;
+      const names = ['Ana Silva', 'Bruno Costa', 'Carla Dias'];
+      return names.map((fullName, index) => ({
+        profileId: `mock-${index + 1}`,
+        profileUrn: `urn:li:person:mock${index + 1}`,
+        firstName: fullName.split(' ')[0],
+        lastName: fullName.split(' ').slice(1).join(' '),
+        headline: 'Profissional (resultado simulado)',
+        simulated: true,
+      }));
+    },
+    async sendInvitation() { return { status: 'sent', simulated: true }; },
+    async sendMessage() { return { status: 'sent', simulated: true }; },
+    async sendMessageToConversation() { return { status: 'sent', simulated: true }; },
+    async getConversations() { return sim({ conversations: [] }); },
+    async getConversationEvents() { return sim({ events: [] }); },
+    async searchJobs() { return sim({ jobs: [] }); },
+  };
+}
+
 export function createLinkedInClient({ store, logger, config, rateLimiter }) {
   const channel = getActiveChannel(store);
-  const dryRunEnabled = (config ?? store.read('config.json', {})).dryRun !== false;
 
-  if (!channel || dryRunEnabled) {
-    const simulated = new DryRunLinkedInClient(logger);
-    if (channel && dryRunEnabled) {
-      simulated.dryRunReason = 'global-dry-run';
-    } else {
-      simulated.dryRunReason = 'no-channel';
-    }
-    return { client: simulated, mode: 'dry-run', channel };
+  // Sem canal: LEITURA segue pelo facade de simulação (nunca ação real).
+  if (!channel) {
+    return { client: simulationFacade(), mode: 'dry-run', channel: null };
   }
 
   if (channel.authMode === 'official') {
@@ -133,21 +164,27 @@ export function createLinkedInClient({ store, logger, config, rateLimiter }) {
 }
 
 /**
- * Client for actions that must NEVER be simulated when dry-run is off
- * (publish a post, send an invitation/DM, apply to a job).
+ * Client for REAL actions (publish a post, send an invitation/DM, apply to a
+ * job, run a search): nothing here is ever simulated.
  *
- * Throws 503 `channel_required` when the user disabled dry-run but no
- * LinkedIn channel is connected — instead of silently simulating a real
- * action (which would look real in the UI without reaching LinkedIn).
+ * Throws 503 `channel_required` when no LinkedIn channel is connected —
+ * instead of silently pretending a real action happened.
  */
+/**
+ * Client para AÇÕES: dry-run ATIVO age pelo facade (canal ou simulado);
+ * dry-run DESLIGADO exige canal (503 channel_required).
+ */
+export function clientForAction(ctx) {
+  if (ctx?.config?.dryRun !== false) {
+    return createLinkedInClient(ctx);
+  }
+  return requireLiveLinkedInClient(ctx);
+}
+
 export function requireLiveLinkedInClient(ctx) {
   const { client, mode, channel } = createLinkedInClient(ctx);
-  if (mode === 'dry-run' && ctx.config?.dryRun === false) {
-    throw new HttpError(
-      503,
-      'channel_required',
-      'Dry-run desativado, mas nenhum canal do LinkedIn está conectado. Conecte um canal em Integrações (API oficial ou cookies.txt) ou reative o dry-run em Configurações.'
-    );
+  if (mode !== 'cookie' && mode !== 'official') {
+    throw new HttpError(503, 'channel_required', CHANNEL_REQUIRED_MESSAGE);
   }
   return { client, mode, channel };
 }

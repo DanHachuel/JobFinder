@@ -111,7 +111,6 @@ Opcoes:
   --port <n>         Porta (padrão 4040)
   --host <addr>      Endereço (padrão 127.0.0.1)
   --data-dir <path>  Diretório de dados (padrão ~/.jobfinder)
-  --dry-run          Força o modo dry-run (nenhuma ação real no LinkedIn)
   --debug            Mostra no terminal o diagnóstico da preparação (para suporte)
   --foreground       Aceito por compatibilidade (foreground é o padrão)
   --help             Mostra esta ajuda
@@ -432,8 +431,8 @@ function playwrightDeclaredVersion() {
  * %LOCALAPPDATA%/ms-playwright): um marcador com a versão evita repetir a
  * verificação a cada start.
  *
- * Falha aqui NÃO derruba o app: sem o binário as candidaturas continuam em
- * dry-run (comportamento seguro) e a próxima preparação tenta de novo.
+ * Falha aqui NÃO derruba o app: sem o binário a candidatura falha de forma
+ * explícita (nada é simulado) e a próxima preparação tenta de novo.
  * `JOBFINDER_NO_CHROMIUM=1` pula o passo (desenvolvimento/testes).
  *
  * @param {string} runtimeRoot diretório do runtime permanente
@@ -482,7 +481,7 @@ export function ensureChromium(runtimeRoot) {
 
   if (result.error || result.status !== 0) {
     const detail = result.error?.message ?? `código ${result.status ?? 'desconhecido'}`;
-    appendInstallLog(runtimeRoot, `chromium: download falhou (${detail}) — candidaturas seguem em dry-run até a próxima preparação`);
+    appendInstallLog(runtimeRoot, `chromium: download falhou (${detail}) — candidaturas falham de forma explícita até a próxima preparação`);
     return false;
   }
   try {
@@ -831,7 +830,6 @@ async function commandStart(args) {
       JOBFINDER_HOST: host,
       JOBFINDER_MODE: 'foreground',
       JOBFINDER_VERSION: VISUAL_VERSION,
-      ...(args.dryRun ? { JOBFINDER_DRY_RUN: '1' } : {}),
       ...(process.env.JOBFINDER_NO_WORKER ? { JOBFINDER_NO_WORKER: process.env.JOBFINDER_NO_WORKER } : {}),
     },
   });
@@ -960,7 +958,6 @@ function parseArgs(argv) {
     port: null,
     host: null,
     dataDir: null,
-    dryRun: false,
     debug: false,
     help: false,
     version: false,
@@ -977,7 +974,6 @@ function parseArgs(argv) {
       case '--port': args.port = Number(rest[i + 1]); i += 1; break;
       case '--host': args.host = rest[i + 1]; i += 1; break;
       case '--data-dir': args.dataDir = rest[i + 1]; i += 1; break;
-      case '--dry-run': args.dryRun = true; break;
       case '--debug': args.debug = true; break;
       case '--foreground': case '-f': args.foreground = true; break;
       case '--daemon':

@@ -1,20 +1,21 @@
 /**
  * JobFinder — Easy Apply automation (§5.3.3).
  *
- * DRY-RUN IS THE DEFAULT. applyToJob() never launches a browser unless
- * the global config has dryRun disabled AND a channel is connected.
+ * REAL EXECUTION ONLY (0.1.33): applyToJob() opens the browser, fills the
+ * form and clicks submit. Nothing is ever simulated — without a connected
+ * LinkedIn channel it fails loudly (503 `channel_required`).
  *
- * When live, it uses Playwright with the session cookies from the active
- * channel (AmmarAR97/linkedin-job-automation approach: reuse session,
- * human pacing). Complex forms stop at `needs_intervention` instead of
- * guessing, and every outcome is recorded in applications.json.
+ * It uses Playwright with the session cookies from the active channel
+ * (AmmarAR97/linkedin-job-automation approach: reuse session, human pacing).
+ * Complex forms stop at `needs_intervention` instead of guessing, and every
+ * outcome is recorded in applications.json.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { HttpError } from '../../middleware/errors.mjs';
 import { countToday } from '../../middleware/rateLimiter.mjs';
-import { createLinkedInClient } from '../linkedin/index.mjs';
+import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
 
 /** Daily quota for applications (Goal Gradient: "X de 20 hoje"). */
 export function applicationsQuota(store, config) {
@@ -26,9 +27,9 @@ export function applicationsQuota(store, config) {
 const APPLY_TIMEOUT = 45_000;
 
 /**
- * Apply to a job.
+ * Apply to a job (REAL: opens the browser and submits).
  * @param {object} ctx server context
- * @param {object} input { job: {jobId,title,company,url,...}, dryRun?: boolean }
+ * @param {object} input { job: {jobId,title,company,url,...} }
  */
 export async function applyToJob(ctx, input) {
   const { store, logger, config, rateLimiter } = ctx;
@@ -37,9 +38,9 @@ export async function applyToJob(ctx, input) {
     throw new HttpError(400, 'bad_request', 'job.jobId and job.url are required');
   }
 
+  // Sem canal conectado a automação NÃO age: erro explícito, nunca simulação.
+  const { mode } = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
   const quota = applicationsQuota(store, config);
-  const dryRun = input?.dryRun ?? config?.dryRun ?? true;
-  const { mode } = createLinkedInClient({ store, logger, config, rateLimiter });
 
   const baseRecord = {
     jobId: job.jobId,
@@ -47,23 +48,9 @@ export async function applyToJob(ctx, input) {
     company: job.company ?? null,
     url: job.url,
     matchScore: job.matchScore ?? null,
-    dryRun,
     authMode: mode,
   };
 
-  if (dryRun) {
-    const record = await store.create(
-      'applications.json',
-      { ...baseRecord, status: 'dry_run', appliedAt: new Date().toISOString(), report: { notes: 'Dry-run: nenhuma candidatura foi enviada.' } },
-      'app'
-    );
-    logger.info('jobs:apply', 'dry-run application', { jobId: job.jobId });
-    return { application: record };
-  }
-
-  if (mode !== 'cookie' && mode !== 'official') {
-    throw new HttpError(503, 'service_unavailable', 'Conecte um canal do LinkedIn (cookies) para candidatar-se de verdade.');
-  }
   if (quota.used >= quota.limit) {
     const record = await store.create(
       'applications.json',
@@ -108,7 +95,7 @@ async function loadPlaywright() {
     throw new HttpError(
       503,
       'service_unavailable',
-      'O navegador de automação não está disponível no momento. As candidaturas ficam em dry-run até a preparação terminar — nenhuma ação é enviada.'
+      'O navegador de automação não está disponível no momento. A candidatura não foi enviada — feche e abra o JobFinder para preparar o ambiente.'
     );
   }
 }

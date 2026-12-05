@@ -1,8 +1,8 @@
 /**
  * App shell: sidebar + header + content area (LeadMaster structure).
  * Fetches /api/health + /api/linkedin/status on mount and on every route
- * change to know the app state (dry-run, connection mode, version) and
- * shares it with pages through context.
+ * change to know the app state (connection mode, version) and shares it
+ * with pages through context.
  */
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -53,7 +53,6 @@ export default function Layout({ children }) {
   }, [load, location.pathname]);
 
   const title = PAGE_TITLES.find(([path]) => location.pathname.startsWith(path))?.[1] ?? 'Painel';
-  const dryRun = linkedin?.dryRun ?? health?.dryRun ?? true;
 
   return (
     <AppStateContext.Provider value={{ health, linkedin, user, refresh: load }}>
@@ -61,7 +60,7 @@ export default function Layout({ children }) {
       <div className="flex h-screen w-full overflow-hidden overflow-x-hidden bg-gray-100 dark:bg-gray-950">
         <Sidebar officialApiConfigured={Boolean(linkedin?.channel?.official?.hasAccessToken)} />
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-          <Header title={title} dryRun={dryRun} connected={Boolean(linkedin?.connected)} mode={linkedin?.mode} />
+          <Header title={title} connected={Boolean(linkedin?.connected)} mode={linkedin?.mode} />
           <div key={location.pathname} className="flex-1 overflow-y-auto overflow-x-hidden p-8">
             {children}
             <footer className="mt-8 flex items-center justify-between border-t border-gray-200 pt-4 text-xs text-gray-400 dark:border-gray-800 dark:text-gray-500">

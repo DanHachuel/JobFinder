@@ -249,7 +249,7 @@ export class VoyagerClient {
    * Jobs                                                               *
    * ------------------------------------------------------------------ */
 
-  /** Job search (unofficial Voyager endpoint; best-effort, dry-run safe). */
+  /** Job search (unofficial Voyager endpoint; best-effort, real session). */
   async searchJobs(filters = {}) {
     const params = new URLSearchParams({
       count: String(Math.min(filters.count ?? 25, 50)),

@@ -210,7 +210,7 @@ export default function Agendar() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <StatusBadge status={post.status} simulated={post.simulated} />
+                    <StatusBadge status={post.status} />
                     <button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => cancel(post.id)} title="Cancelar">
                       <XCircle className="h-3.5 w-3.5" />
                     </button>

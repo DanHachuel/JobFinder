@@ -133,7 +133,6 @@ export default function Vagas() {
     try {
       const data = await api.post('/jobs/linkedin/search', filters);
       setResults(data.jobs ?? []);
-      if (data.simulated) toast.info('Dry-run: vagas simuladas para explorar o match.');
     } catch (err) {
       toast.error(`Busca falhou: ${err.message}`);
     } finally {
@@ -195,29 +194,39 @@ export default function Vagas() {
     }
   };
 
-  /** Candidatar-se com IA: porta correta por fluxo (portal externo ou LinkedIn). */
+  /**
+   * Candidatar-se com IA. O modo é sempre real: o formulário é preenchido e
+   * enviado de verdade; um formulário complexo pode retornar intervenção
+   * manual, com screenshot salvo como histórico.
+   */
   const applyWithAi = async (job, id) => {
     try {
       const isPortal = job.portal && job.portal !== 'linkedin-jobs';
       const endpoint = isPortal ? `/jobs/${id}/apply-portal` : '/jobs/linkedin/apply';
-      const body = isPortal ? { portalId: job.portal, dryRun: true } : { dryRun: true };
+      const body = isPortal ? { portalId: job.portal } : {};
       const outcome = await api.post(endpoint, id ? body : { ...body, job });
       const status = outcome.application?.status ?? outcome.report?.status;
-      const shot = outcome.application?.report?.screenshot;
-      toast.success(
-        status === 'dry_run'
-          ? `Dry-run: formulário preenchido${shot ? ' e print salvo' : ''} — nada foi enviado.`
-          : `Candidatura registrada (${status}).`
-      );
+      if (status === 'submitted' || status === 'success') {
+        toast.success(`Candidatura ENVIADA (${status}).`);
+      } else {
+        toast.error(`Candidatura registrada como: ${status ?? 'desconhecido'}.`);
+      }
       load();
     } catch (err) {
       toast.error(`Falha ao candidatar: ${err.message}`);
     }
   };
 
+  /** Aviso de execução real: toda candidatura é enviada de verdade. */
+  const modeNotice = (
+    <p className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+      ⚠️ Atenção: o formulário será preenchido e ENVIADO de verdade ao LinkedIn (o print fica salvo como histórico).
+    </p>
+  );
+
   const AiButton = ({ job, id }) => (
     (job.matchScore ?? 0) >= IA_THRESHOLD ? (
-      <button className="btn-primary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, id)} title="Preenche o formulário com IA e respeita o dry-run">
+      <button className="btn-primary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, id)} title="Preenche e envia de verdade">
         <Sparkles className="h-3.5 w-3.5" />
         Candidatar-se com IA
       </button>
@@ -336,7 +345,11 @@ export default function Vagas() {
             {searching ? 'Buscando.' : flow === 'linkedin' ? 'Buscar no LinkedIn' : 'Buscar nos portais'}
           </button>
           {flow === 'linkedin' && (
-            <p className="mt-2 text-xs text-gray-400">Dry-run ativo ({linkedin?.mode ?? 'dry-run'}): use Integrações para conectar e buscar de verdade.</p>
+            <p className="mt-2 text-xs text-gray-400">
+              {linkedin?.connected
+                ? `Busca real no LinkedIn (canal ${linkedin.mode === 'official' ? 'API Oficial' : 'cookies'}).`
+                : 'Conecte o LinkedIn em Integrações para buscar vagas de verdade.'}
+            </p>
           )}
         </div>
       </div>
@@ -375,12 +388,13 @@ export default function Vagas() {
                     <Trash2 className="h-3.5 w-3.5" />
                     Descartar
                   </button>
-                  <button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, null)}>
+                  <button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, null)} title="Envia de verdade">
                     <Send className="h-3.5 w-3.5" />
-                    Candidatar-se (dry-run)
+                    Candidatar-se (envio real)
                   </button>
                   <AiButton job={job} id={null} />
                 </div>
+                {modeNotice}
               </li>
             ))}
           </ul>
@@ -406,7 +420,7 @@ export default function Vagas() {
                 <div className="flex gap-2">
                   <button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, job.id)}>
                     <Send className="h-3.5 w-3.5" />
-                    Dry-run
+                    Candidatar-se
                   </button>
                   <AiButton job={job} id={job.id} />
                   <button className="btn-secondary !px-3 !py-1.5 text-xs !text-red-600" onClick={() => removeSaved(job.id)}>

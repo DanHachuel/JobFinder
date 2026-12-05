@@ -3,7 +3,7 @@
  *
  * Replaces node-cron with a small interval loop: every minute it looks
  * for posts with status "scheduled" and scheduledAt <= now and publishes
- * them through the publisher (which itself respects dry-run).
+ * them through the publisher (real actions since 0.1.33 — no simulation).
  */
 import { publishPost } from './publisher.mjs';
 

@@ -2,8 +2,8 @@
  * JobFinder — LinkedInAdapter (FLUXO A: Easy Apply do LinkedIn).
  *
  * Envolve o motor nativo do LinkedIn já existente no produto:
- *   - busca  → services/jobs/jobSearch.mjs (facade do LinkedIn, dry-run
- *              quando nenhum canal está conectado)
+ *   - busca  → services/jobs/jobSearch.mjs (canal do LinkedIn: execução
+ *              real, 503 `channel_required` sem conta conectada)
  *   - candidatura → services/jobs/easyApply.mjs (Playwright + cookies do
  *              canal, ritmo humano — abordagem AmmarAR97/
  *              linkedin-job-automation)
@@ -16,7 +16,8 @@
  *
  * Regras honradas (ver .agents/skills/):
  *   systemic-view-guard — a fachada do LinkedIn continua dona das regras
- *                         de dry-run/quota; aqui só embrulhamos a chamada.
+ *                         de autenticação/quota; aqui só embrulhamos a
+ *                         chamada.
  */
 import { searchJobs as linkedInSearch, scoreJob } from '../jobSearch.mjs';
 import { applyToJob as linkedInApply, applicationsQuota } from '../easyApply.mjs';
@@ -46,9 +47,9 @@ export class LinkedInAdapter {
   }
 
   /**
-   * Candidatura Easy Apply no LinkedIn.
+   * Candidatura Easy Apply no LinkedIn (execução REAL).
    * @param {object} ctx contexto do servidor
-   * @param {object} input { job, dryRun }
+   * @param {object} input { job }
    */
   async applyToJob(ctx, input) {
     return linkedInApply(ctx, input);

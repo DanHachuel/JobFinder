@@ -5,8 +5,8 @@
  * service reads at request time (posting, outreach, jobs, LinkedIn
  * facade). The JSON store, however, replaces the cached object on every
  * write — so without this helper a `PUT /api/config` would leave the
- * services looking at a stale snapshot (e.g. toggling dry-run would not
- * change the runtime behavior until a restart).
+ * services looking at a stale snapshot (e.g. changing the daily limits
+ * would not change the runtime behavior until a restart).
  *
  * `syncLiveConfig` copies the freshly persisted values into the live
  * object, keeping every reference in sync.
@@ -55,9 +55,13 @@ export function migrateLegacyProvider(store, fallback = {}) {
  * Merge the persisted config into the live context object in place.
  *
  * The cache is invalidated first: in the worker process the API is an
- * external writer (the user toggled dry-run in the UI), so a cached read
- * would keep the worker on a stale dry-run value until a restart. This is
- * the documented "external writer" case of atomic-write-guard.
+ * external writer (the user changed limits/credentials in the UI), so a
+ * cached read would keep the worker on a stale value until a restart. This
+ * is the documented "external writer" case of atomic-write-guard.
+ *
+ * A chave extinta `dryRun` (modo de simulação, removido na 0.1.33) é
+ * e NUNCA é removida daqui — o valor é lido dinamicamente por serviços,
+ * worker e UI (0.1.33).
  *
  * @returns the fresh config object
  */

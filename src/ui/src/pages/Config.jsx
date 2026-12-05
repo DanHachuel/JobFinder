@@ -1,17 +1,14 @@
 ﻿/**
- * Configurações — Execução (dry-run), Segurança (senha), LLM, limites de
- * rate, servidor local e temas de postagem.
+ * Configurações — Segurança (senha), LLM, limites de
+ * rate, servidor local, worker e temas de postagem.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Save,
   Plus,
   Trash2,
-  FlaskConical,
-  Zap,
   KeyRound,
   Lock,
-  TriangleAlert,
   Play,
   Pause,
   RefreshCw,
@@ -45,8 +42,6 @@ export default function ConfigPage() {
   const [topicDraft, setTopicDraft] = useState({ name: '', prompt: '' });
   const [password, setPassword] = useState(EMPTY_PASSWORD);
   const [savingPassword, setSavingPassword] = useState(false);
-  const [savingDryRun, setSavingDryRun] = useState(false);
-  const [confirmLive, setConfirmLive] = useState(false);
   const [workerBusy, setWorkerBusy] = useState(null);
   const worker = useWorkerStatus();
 
@@ -82,33 +77,6 @@ export default function ConfigPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  /** Persist only the dryRun flag and refresh the badges/header state. */
-  const persistDryRun = async (dryRun) => {
-    setSavingDryRun(true);
-    try {
-      const result = await api.put('/config', { dryRun });
-      setConfig(result.config);
-      toast.success(
-        dryRun
-          ? 'Dry-run reativado — nenhuma ação real será enviada ao LinkedIn.'
-          : 'Modo real ativado — o JobFinder executará ações reais no LinkedIn.'
-      );
-      refresh?.();
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSavingDryRun(false);
-    }
-  };
-
-  const requestDryRunChange = (nextDryRun) => {
-    if (!nextDryRun) {
-      setConfirmLive(true);
-      return;
-    }
-    persistDryRun(true);
   };
 
   const changePassword = async (event) => {
@@ -191,50 +159,9 @@ export default function ConfigPage() {
 
   return (
     <div className="space-y-6">
-      {/* Execução — dry-run toggle (von Restorff: estado sempre claro) */}
-      <div className={`card ${config.dryRun ? 'border-amber-200 bg-amber-50' : 'border-red-200 bg-red-50'}`}>
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-3">
-            {config.dryRun ? (
-              <FlaskConical className="mt-0.5 h-6 w-6 shrink-0 text-amber-500" />
-            ) : (
-              <Zap className="mt-0.5 h-6 w-6 shrink-0 text-red-500" />
-            )}
-            <div>
-              <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                {config.dryRun ? 'Modo dry-run ativo' : 'Modo real ativo (ações reais)'}
-              </p>
-              <p className="mt-1 max-w-2xl text-xs text-gray-600">
-                {config.dryRun
-                  ? 'Nenhuma chamada real ao LinkedIn é feita: postagens, convites, DMs e candidaturas são simulados. Explore o app com segurança.'
-                  : 'As automações vão agir de verdade na sua conta do LinkedIn. Respeite os limites abaixo e confira o canal conectado em Integrações.'}
-              </p>
-              <p className="mt-2 flex items-start gap-1.5 text-xs font-medium text-red-700">
-                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                Ao desativar o modo Dry-run, o JobFinder executará ações reais no LinkedIn (postagens, convites, DMs e
-                candidaturas). Use com responsabilidade.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className={`badge ${config.dryRun ? 'bg-amber-100 text-amber-800' : 'bg-red-100 text-red-800'}`}>
-              {config.dryRun ? 'dry-run' : 'Real Mode'}
-            </span>
-            <Toggle
-              checked={!config.dryRun}
-              disabled={savingDryRun}
-              onChange={(event) => requestDryRunChange(!event.target.checked)}
-              label={config.dryRun ? 'Desativar dry-run' : 'Ativar dry-run'}
-            />
-          </div>
-        </div>
-        <p className="mt-3 text-[11px] text-gray-500">
-          O estado é salvo em <code className="font-mono">config.json</code> (`dryRun`) e vale para todo o backend —
-          inclusive o scheduler e as cascatas de DM.
-        </p>
-
-        {/* Background worker controls */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-4 dark:border-gray-800">
+      {/* Worker em segundo plano */}
+      <div className="card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
               Worker em segundo plano:{' '}
@@ -442,33 +369,6 @@ export default function ConfigPage() {
         </button>
       </div>
 
-      <Modal
-        open={confirmLive}
-        title="Desativar o dry-run?"
-        onClose={() => setConfirmLive(false)}
-        footer={<>
-          <button className="btn-secondary" onClick={() => setConfirmLive(false)}>Cancelar</button>
-          <button
-            className="btn-danger"
-            onClick={() => {
-              setConfirmLive(false);
-              persistDryRun(false);
-            }}
-          >
-            Sim, ativar modo real
-          </button>
-        </>}
-      >
-        <p className="text-sm text-gray-700 dark:text-gray-300">
-          Ao desativar o modo Dry-run, o JobFinder executará ações reais no LinkedIn (postagens, convites, DMs e
-          candidaturas). Use com responsabilidade.
-        </p>
-        <p className="mt-3 text-xs text-gray-500">
-          Confirme também que há um canal do LinkedIn conectado em <span className="font-medium">Integrações</span> — sem
-          canal, as ações reais são bloqueadas pelo backend.
-        </p>
-      </Modal>
-
       <Modal open={topicModal} title="Novo tema" onClose={() => setTopicModal(false)} footer={<>
         <button className="btn-secondary" onClick={() => setTopicModal(false)}>Cancelar</button>
         <button className="btn-primary" onClick={createTopic}>Criar</button>
@@ -479,27 +379,6 @@ export default function ConfigPage() {
         <textarea id="topicPrompt" className="input h-24 resize-y" placeholder="Ex.: explique um conceito de IA com exemplo prático do dia a dia" value={topicDraft.prompt} onChange={(event) => setTopicDraft({ ...topicDraft, prompt: event.target.value })} />
       </Modal>
     </div>
-  );
-}
-
-/** Switch visual (acessível: checkbox nativo cobrindo a área clicável). */
-function Toggle({ checked, onChange, disabled, label }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-gray-700 dark:text-gray-300">
-      <span className="relative inline-block h-6 w-11 shrink-0">
-        <input
-          type="checkbox"
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          checked={checked}
-          disabled={disabled}
-          onChange={onChange}
-          aria-label={label}
-        />
-        <span className="pointer-events-none block h-6 w-11 rounded-full bg-gray-300 transition peer-checked:bg-red-500 peer-disabled:opacity-50" />
-        <span className="pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition peer-checked:translate-x-5" />
-      </span>
-      {label}
-    </label>
   );
 }
 

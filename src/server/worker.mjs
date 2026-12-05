@@ -35,10 +35,10 @@
  *   JOBFINDER_SUPERVISOR_PID    pid of the spawning supervisor (orphan check)
  *
  * Rules honoured here (see .agents/skills/): only atomic JSON writes through
- * the store, dry-run re-checked on every pass against the live config, spawn
- * flags and stdio handled by the launcher, NO synchronous disk write on any
- * loop path (async fs everywhere), and no unhandled error can kill
- * this process silently (runtime-guard).
+ * the store, the live config re-read on every pass, spawn flags and stdio
+ * handled by the launcher, NO synchronous disk write on any loop path
+ * (async fs everywhere), and no unhandled error can kill this process
+ * silently (runtime-guard).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -369,10 +369,9 @@ async function tick() {
   });
   await beatHeartbeat(new Date(startedAt.getTime() + delay).toISOString());
 
-  // Always re-read the live config: the user may toggle dry-run in the UI
-  // while the worker runs (configSync keeps ctx.config current).
+  // Always re-read the live config: the user may change limits/credentials
+  // in the UI while the worker runs (configSync keeps ctx.config current).
   syncLiveConfig(store, context.config);
-  const dryRun = context.config.dryRun !== false;
 
   try {
     const { posts, cascades, replies } = await runWorkerPass(context, { pass, now: startedAt });
@@ -385,13 +384,9 @@ async function tick() {
         continue;
       }
       const record = store.find('posts.json', result.id);
-      const simulated = Boolean(record?.simulated) || dryRun;
+      void record;
       await bumpStat('postsPublished');
-      await writeLog(
-        simulated ? 'info' : 'success',
-        `${simulated ? '[dry-run] ' : ''}post publicado (${result.status})`,
-        { postId: result.id ?? null, simulated }
-      );
+      await writeLog('success', `post publicado (${result.status})`, { postId: result.id ?? null });
     }
 
     // ---- DM cascades -------------------------------------------------
@@ -399,11 +394,7 @@ async function tick() {
       if (result.status === 'sent') {
         const cascade = store.find('dm-cascades.json', result.id);
         await bumpStat('dmsSent');
-        await writeLog(
-          result.simulated ? 'info' : 'success',
-          `${result.simulated ? '[dry-run] ' : ''}DM enviada para ${cascade?.contactName ?? result.id}`,
-          { cascadeId: result.id ?? null, simulated: Boolean(result.simulated) }
-        );
+        await writeLog('success', `DM enviada para ${cascade?.contactName ?? result.id}`, { cascadeId: result.id ?? null });
       } else if (result.status === 'skipped') {
         await bumpStat('skipped');
         await writeLog('warn', `DM nao enviada (${result.reason})`, { cascadeId: result.id ?? null });
@@ -442,9 +433,8 @@ async function tick() {
       idle: isIdlePaused(idleStreak),
     });
     await beatHeartbeat(new Date(Date.now() + nextDelay).toISOString());
-    logEvent('info', `pass #${pass} done (dryRun=${dryRun})`, {
+    logEvent('info', `pass #${pass} done`, {
       pass,
-      dryRun,
       posts: (posts ?? []).length,
       sent: cascades?.sent ?? 0,
       skipped: cascades?.skipped ?? 0,

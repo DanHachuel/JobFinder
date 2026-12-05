@@ -12,7 +12,7 @@
  */
 import { HttpError } from '../../middleware/errors.mjs';
 import { countToday } from '../../middleware/rateLimiter.mjs';
-import { createLinkedInClient, requireLiveLinkedInClient } from '../linkedin/index.mjs';
+import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
 
 export const MAX_STEPS = 5; // hard limit from the PRD (dmsPorDia)
 
@@ -122,9 +122,9 @@ export async function cascadeTick(ctx, now = new Date()) {
   const cascades = store.list('dm-cascades.json').filter((c) => c.status === 'active');
   if (!cascades.length) return { processed: 0, sent: 0, skipped: 0, results: [] };
 
-  // DMs are real actions: with dry-run OFF a channel is mandatory. When the
-  // channel is missing the whole tick is skipped (visible in the UI stats)
-  // instead of simulating a message that was never delivered.
+  // DMs são ações REAIS: um canal do LinkedIn conectado é obrigatório. Sem
+  // canal o tick inteiro é marcado como skipped (visível nas estatísticas
+  // da UI) — nunca uma mensagem que não foi entregue.
   let client;
   try {
     ({ client } = requireLiveLinkedInClient({ store, logger, config, rateLimiter }));
@@ -201,8 +201,8 @@ export async function cascadeTick(ctx, now = new Date()) {
           };
         })
       );
-      logger.info('cascades', `dm sent (${cascade.id})`, { step: nextStep.stepIndex, simulated: Boolean(result?.simulated) });
-      results.push({ id: cascade.id, status: 'sent', step: nextStep.stepIndex, simulated: Boolean(result?.simulated) });
+      logger.info('cascades', `dm sent (${cascade.id})`, { step: nextStep.stepIndex });
+      results.push({ id: cascade.id, status: 'sent', step: nextStep.stepIndex });
     } catch (err) {
       await store.update('dm-cascades.json', (cascades) =>
         cascades.map((c) =>
@@ -235,7 +235,7 @@ export async function checkReplies(ctx) {
   const active = cascades.filter((c) => c.status === 'active' && config?.outreach?.pauseOnReply !== false);
   if (!active.length) return { paused: [], checked: 0 };
 
-  const { client } = createLinkedInClient({ store, logger, config, rateLimiter });
+  const { client } = clientForAction({ store, logger, config, rateLimiter });
   const paused = [];
   let conversations = [];
   try {

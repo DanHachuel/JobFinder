@@ -46,6 +46,10 @@ export function configRoutes({ store, logger, rateLimiter, config }) {
       if (patch.port !== undefined && (!Number.isInteger(patch.port) || patch.port < 1 || patch.port > 65535)) {
         throw badRequest('port must be an integer between 1 and 65535');
       }
+      // Toggle Simulação/Modo Real: só booleano é aceito.
+      if (patch.dryRun !== undefined && typeof patch.dryRun !== 'boolean') {
+        throw badRequest('dryRun must be a boolean');
+      }
       if (patch.limits) {
         for (const key of ['invitationsPerWeek', 'dmsPerDay', 'applicationsPerDay', 'dmIntervalMinutes']) {
           const value = patch.limits[key];
@@ -66,23 +70,11 @@ export function configRoutes({ store, logger, rateLimiter, config }) {
           throw badRequest(`linkedin.authMode must be one of ${allowed.join(', ')}`);
         }
       }
-      if (patch.dryRun !== undefined && typeof patch.dryRun !== 'boolean') {
-        throw badRequest('dryRun must be a boolean');
-      }
-
-      const disablingDryRun = patch.dryRun === false;
       await store.update('config.json', (current) => ({ ...current, ...deepMerge(current, patch) }));
       const updated = syncLiveConfig(store, config);
       rateLimiter.setConfig(updated);
       req.app.locals.config = config;
-      if (disablingDryRun) {
-        logger.warn(
-          'config',
-          'DRY-RUN DISABLED — real LinkedIn actions (posts, invitations, DMs, applications) are now allowed',
-          {}
-        );
-      }
-      logger.info('config', 'configuration updated', { keys: Object.keys(patch), dryRun: updated.dryRun });
+      logger.info('config', 'configuration updated', { keys: Object.keys(patch) });
       res.json({ config: redactConfig(updated) });
     })
   );

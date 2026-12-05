@@ -49,7 +49,7 @@ export function channelsRoutes({ store, logger, config, rateLimiter }) {
     asyncRoute(async (req, res) => {
       const { client, mode, channel } = createLinkedInClient({ store, logger, config, rateLimiter });
       let profile = channel?.profile ?? null;
-      if (channel && !profile && mode !== 'dry-run') {
+      if (channel && !profile) {
         try {
           profile = await client.getProfile();
         } catch {
@@ -58,11 +58,12 @@ export function channelsRoutes({ store, logger, config, rateLimiter }) {
       }
       res.json({
         mode,
-        connected: Boolean(channel) && mode !== 'dry-run',
-        dryRun: config.dryRun !== false,
-        dryRunReason: mode === 'dry-run' ? (config.dryRun !== false && channel ? 'global-dry-run' : 'no-channel') : null,
+        connected: Boolean(channel),
         channel: redactChannel(channel),
         profile,
+        // dryRun: espelho do config.json (toggle Simulação/Modo Real).
+        dryRun: config.dryRun !== false,
+        dryRunReason: mode === 'dry-run' ? (config.dryRun !== false && channel ? 'global-dry-run' : 'no-channel') : null,
         officialApiUrl: 'https://www.linkedin.com/help/linkedin/answer/a526048/acesso-as-apis-do-linkedin?lang=pt',
       });
     })

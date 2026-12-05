@@ -14,7 +14,7 @@
  * O que cobrir quando implementado:
  *   1. sem sessão, qualquer rota redireciona para /login
  *   2. login válido leva à rota pedida (state.from) e persiste após F5
- *   3. toggle de dry-run persiste no backend e reflete no badge (dry-run vs Real Mode)
+ *   3. nenhuma tela oferece modo de simulação (sem toggle, sem badge de dry-run)
  *   4. troca de senha invalidada a sessão antiga
  *   5. logout volta ao /login e bloqueia rotas protegidas
  *   6. nenhum erro de console relevante durante o fluxo

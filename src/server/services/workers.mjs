@@ -60,13 +60,13 @@ export async function runWorkerPass(ctx, options = {}) {
 /**
  * Fila de candidaturas (Fase 4). Processa jobs com status 'queued':
  * portais externos via portalApply; LinkedIn (easyApply) quando o job é do
- * fluxo LinkedIn. Respeita a quota diária (configurável, padrão 20) e o
- * dry-run global. NUNCA lança: falha vira nota na aplicação.
+ * fluxo LinkedIn. Respeita a quota diária (configurável, padrão 20).
+ * NUNCA lança: falha vira nota na aplicação.
  */
 export async function processApplicationQueue(ctx) {
   const { store, logger, config } = ctx;
   const jobs = store.list('jobs.json').filter((job) => job.status === 'queued').slice(0, APPLICATIONS_PER_PASS);
-  const results = { processed: 0, submitted: 0, dryRun: 0, blocked: 0, failed: 0 };
+  const results = { processed: 0, submitted: 0, blocked: 0, failed: 0 };
 
   const quota = { limit: config?.limits?.applicationsPerDay ?? 20, used: countToday(store, 'applications.json', 'appliedAt') };
   if (quota.used >= quota.limit) return { ...results, quota, skipped: 'daily-quota' };
@@ -83,7 +83,6 @@ export async function processApplicationQueue(ctx) {
     });
   }
 
-  const dryRun = config?.dryRun !== false;
   for (const job of jobs) {
     if (quota.used + results.processed >= quota.limit) break; // teto por passe também
     try {
@@ -92,21 +91,20 @@ export async function processApplicationQueue(ctx) {
       // significam Easy Apply do LinkedIn.
       const isLinkedIn = !job.portal || job.portal === 'linkedin' || job.portal === 'linkedin-jobs';
       if (!isLinkedIn && applyToPortal) {
-        await applyToPortal(ctx, { job, portalId: job.portal, dryRun });
+        await applyToPortal(ctx, { job, portalId: job.portal });
       } else if (job.url) {
-        await applyToJob(ctx, { job, dryRun });
+        await applyToJob(ctx, { job });
       }
       await store.patch('jobs.json', job.id, { status: 'applied' });
       results.processed += 1;
-      if (dryRun) results.dryRun += 1;
-      else results.submitted += 1;
+      results.submitted += 1;
     } catch (err) {
       results.failed += 1;
       logger?.warn('workers', 'application failed', { jobId: job.jobId ?? job.id, message: err?.message });
       await store.patch('jobs.json', job.id, { status: 'saved', lastError: err?.message ?? 'erro' }).catch(() => {});
     }
   }
-  return { ...results, quota, dryRun };
+  return { ...results, quota };
 }
 
 /** Run one engine, converting a throw into a logged, non-fatal result. */

@@ -3,7 +3,7 @@
  *
  *   GET  /api/applications        history (status filter, pagination)
  *   GET  /api/applications/limits daily quota ("X de 20")
- *   POST /api/applications        { job, dryRun? } -> apply (dry-run by default)
+ *   POST /api/applications        { job } -> apply (execução REAL)
  *   POST /api/applications/:id/retry re-run a failed/needs-intervention one
  */
 import { Router } from 'express';
@@ -42,7 +42,7 @@ export function applicationsRoutes(ctx) {
   router.post(
     '/applications',
     asyncRoute(async (req, res) => {
-      const outcome = await applyToJob(ctx, { job: req.body?.job, dryRun: req.body?.dryRun });
+      const outcome = await applyToJob(ctx, { job: req.body?.job });
       res.status(201).json(outcome);
     })
   );
@@ -54,7 +54,6 @@ export function applicationsRoutes(ctx) {
       if (!app) throw notFound('Application');
       const outcome = await applyToJob(ctx, {
         job: { jobId: app.jobId, title: app.jobTitle, company: app.company, url: app.url, matchScore: app.matchScore },
-        dryRun: req.body?.dryRun ?? false,
       });
       res.status(201).json(outcome);
     })

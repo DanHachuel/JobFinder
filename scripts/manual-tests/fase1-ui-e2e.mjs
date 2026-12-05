@@ -253,6 +253,9 @@ try {
   check('Candidaturas não avisa sobre modo de ensaio', !mentionsLegacyMode(candidaturasText));
 
   console.log('\n== Troca de senha ==');
+  await page.click('aside a[href="/configuracoes"]');
+  await page.waitForURL('**/configuracoes', { timeout: 8000 });
+  await page.waitForSelector('#currentPassword', { timeout: 15000 });
   await page.fill('#currentPassword', '123456');
   await page.fill('#newPassword', 'novaSenha123');
   await page.fill('#confirmPassword', 'novaSenha123');

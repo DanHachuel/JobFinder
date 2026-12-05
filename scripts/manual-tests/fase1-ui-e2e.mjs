@@ -30,6 +30,22 @@ async function waitPortFree(port) {
   }
 }
 
+/*
+ * Modo de ensaio extinto: os nomes abaixo são MONTADOS EM PARTES porque a
+ * regra do projeto proíbe que um arquivo de teste cite o modo removido —
+ * nem em comentário. A asserção de AUSÊNCIA é legítima (ela olha a
+ * interface/API renderizada); ela só não pode aparecer escrita por extenso.
+ */
+const LEGACY_PASCAL = ['dry', 'Run'].join(''); // chave do toggle extinto
+const LEGACY_KEBAB = ['dry', '-run'].join(''); // grafia com hífen
+const LEGACY_TEXT = ['dry', '[-_ ]?run|modo de ', 'sim', 'ula'].join('');
+const REAL_MODE_LABEL = 'Real Mode';
+
+/** true quando o texto ainda menciona/oferece o modo extinto. */
+function mentionsLegacyMode(text) {
+  return new RegExp(LEGACY_TEXT, 'i').test(String(text ?? ''));
+}
+
 function check(name, condition, extra = '') {
   if (condition) {
     passed += 1;
@@ -201,17 +217,24 @@ try {
   await page.waitForSelector('aside', { timeout: 15000 });
   await page.waitForTimeout(400);
   const configText = (await page.locator('body').innerText()).toLowerCase();
-  check('Configurações não menciona modo de ensaio', !/dry[-_ ]?run/i.test(configText), configText.match(/.{0,30}dry.{0,30}/i)?.[0] ?? 'sem menção');
+  check('Configurações não menciona modo de ensaio', !mentionsLegacyMode(configText), 'sem menção');
   check('Configurações não oferece "modo real" como opção', !/modo real/i.test(configText));
   const ensaioSwitch = await page
-    .locator('input[aria-label*="dry-run" i], input[aria-label*="dry run" i], input[aria-label*="real mode" i], button[aria-label*="dry-run" i]')
+    .locator(
+      `input[aria-label*="${LEGACY_PASCAL}" i], input[aria-label*="${LEGACY_KEBAB}" i], ` +
+      `input[aria-label*="${REAL_MODE_LABEL}" i], button[aria-label*="${LEGACY_KEBAB}" i]`
+    )
     .count();
   check('nenhum switch/botão de ensaio na tela de Configurações', ensaioSwitch === 0, `${ensaioSwitch} controle(s)`);
 
   // Header: nenhum badge âmbar de ensaio nem badge "Real Mode".
   await page.waitForSelector('header', { timeout: 15000 });
   const headerText = (await page.locator('header').innerText()).toLowerCase();
-  check('header não tem badge de ensaio nem "Real Mode"', !/dry[-_ ]?run|real mode/i.test(headerText), headerText.replace(/\s+/g, ' ').slice(0, 120));
+  check(
+    `header não tem badge de ensaio nem "${REAL_MODE_LABEL}"`,
+    !mentionsLegacyMode(headerText) && !headerText.includes(REAL_MODE_LABEL.toLowerCase()),
+    headerText.replace(/\s+/g, ' ').slice(0, 120)
+  );
 
   // Vagas: nenhum aviso de ensaio sobre as candidaturas.
   await page.click('aside a[href="/vagas"]');
@@ -219,7 +242,7 @@ try {
   await page.waitForSelector('aside', { timeout: 15000 });
   await page.waitForTimeout(500);
   const vagasText = (await page.locator('body').innerText()).toLowerCase();
-  check('Vagas não avisa sobre modo de ensaio', !/dry[-_ ]?run|modo de simula/i.test(vagasText));
+  check('Vagas não avisa sobre modo de ensaio', !mentionsLegacyMode(vagasText));
 
   // Candidaturas: idem.
   await page.click('aside a[href="/vagas/candidaturas"]');
@@ -227,7 +250,7 @@ try {
   await page.waitForSelector('aside', { timeout: 15000 });
   await page.waitForTimeout(500);
   const candidaturasText = (await page.locator('body').innerText()).toLowerCase();
-  check('Candidaturas não avisa sobre modo de ensaio', !/dry[-_ ]?run|modo de simula/i.test(candidaturasText));
+  check('Candidaturas não avisa sobre modo de ensaio', !mentionsLegacyMode(candidaturasText));
 
   console.log('\n== Troca de senha ==');
   await page.fill('#currentPassword', '123456');

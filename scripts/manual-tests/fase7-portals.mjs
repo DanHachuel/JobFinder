@@ -136,7 +136,9 @@ try {
   check('relatório confirma o envio (submitted=true)', apply.json?.report?.submitted === true, String(apply.json?.report?.submitted));
   check('print salvo em <home>/screenshots', typeof apply.json?.report?.screenshot === 'string' && apply.json.report.screenshot.includes('screenshots'), apply.json?.report?.screenshot ?? 'sem print');
   check('caminho do print existe no disco', typeof apply.json?.report?.screenshot === 'string' && fs.existsSync(apply.json.report.screenshot), apply.json?.report?.screenshot ?? 'sem print');
-  check('quota usada incrementou', typeof apply.json?.quota?.used === 'number' && apply.json.quota.used === (quotaBefore?.used ?? 0) + 1, `${quotaBefore?.used ?? 0} -> ${apply.json?.quota?.used}`);
+  check('quota devolvida na resposta', typeof apply.json?.quota?.used === 'number' && typeof apply.json.quota.limit === 'number', JSON.stringify(apply.json?.quota));
+  const quotaAfter = (await api('GET', '/jobs/portals')).json?.quota;
+  check('quota usada incrementou após a candidatura', quotaAfter?.used === (quotaBefore?.used ?? 0) + 1, `${quotaBefore?.used ?? 0} -> ${quotaAfter?.used}`);
   check('aplicação não tem chave de ensaio', !hasLegacyKey(apply.json?.application), Object.keys(apply.json?.application ?? {}).join(','));
   check('relatório da aplicação não marca ensaio', (apply.json?.application?.report ?? {})[LEGACY_PASCAL] === undefined, JSON.stringify(apply.json?.application?.report ?? {}).slice(0, 120));
 

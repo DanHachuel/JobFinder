@@ -143,6 +143,7 @@ export async function applyToPortal(ctx, input) {
     jobUrl: job.url,
     job,
     resume,
+    dryRun,
     answers: input?.answers ?? {},
     // Perguntas abertas recebem resposta do LLM configurado (sem provider fixo).
     answerFor: async (field) => answerOpenQuestion(ctx.config, { question: field, job, resume }),

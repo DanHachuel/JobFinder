@@ -167,7 +167,6 @@ export class BasePortalScraper {
     // Começa em 'failed': o status só vira 'submitted' depois do envio
     // confirmado — nunca existe sucesso "por acaso".
     const dryRun = options.dryRun ?? true;
-    const dryRun = options.dryRun ?? true;
     const report = { status: 'failed', screenshot: null, notes: '', steps: [], submitted: false, dryRun };
     let session = null;
     try {

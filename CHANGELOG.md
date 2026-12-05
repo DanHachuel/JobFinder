@@ -6,7 +6,7 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.30] - 2026-12-05
+## [0.1.31] - 2026-12-05
 
 **Fix(Arch/UX): Playwright movido para dependências obrigatórias com instalação silenciosa e limite diário editável na UI.**
 

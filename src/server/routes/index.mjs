@@ -18,7 +18,7 @@ import { applicationsRoutes } from './applications.mjs';
 import { dashboardRoutes } from './dashboard.mjs';
 import { workerRoutes } from './worker.mjs';
 
-export function createApiRouter(ctx) {
+export async function createApiRouter(ctx) {
   const router = Router();
 
   router.use(healthRoutes(ctx));
@@ -28,7 +28,8 @@ export function createApiRouter(ctx) {
   router.use(postsRoutes(ctx));
   router.use(outreachRoutes(ctx));
   router.use(dmsRoutes(ctx));
-  router.use(jobsRoutes(ctx));
+  // jobsRoutes é async (carregamento tolerante do motor de portais).
+  router.use(await jobsRoutes(ctx));
   router.use(applicationsRoutes(ctx));
   router.use(dashboardRoutes(ctx));
   router.use(workerRoutes(ctx));

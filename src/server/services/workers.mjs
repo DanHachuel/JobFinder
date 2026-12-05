@@ -17,7 +17,6 @@
  */
 import { tick as postsTick } from './posting/scheduler.mjs';
 import { cascadeTick, checkReplies } from './outreach/cascades.mjs';
-import { applyToPortal } from './jobs/portals/portalApply.mjs';
 import { applyToJob } from './jobs/easyApply.mjs';
 import { countToday } from '../middleware/rateLimiter.mjs';
 
@@ -72,6 +71,18 @@ export async function processApplicationQueue(ctx) {
   const quota = { limit: config?.limits?.applicationsPerDay ?? 20, used: countToday(store, 'applications.json', 'appliedAt') };
   if (quota.used >= quota.limit) return { ...results, quota, skipped: 'daily-quota' };
 
+  // Motor de portais: import DINÂMICO tolerante (forense do "code 1" no
+  // startup). Se o módulo falhar, o worker NÃO morre — LinkedIn continua.
+  let applyToPortal = null;
+  try {
+    ({ applyToPortal } = await import('./jobs/portals/portalApply.mjs'));
+  } catch (err) {
+    logger?.error('workers', 'falha ao carregar portalApply (worker segue vivo)', {
+      message: err?.message,
+      stack: err?.stack,
+    });
+  }
+
   const dryRun = config?.dryRun !== false;
   for (const job of jobs) {
     if (quota.used + results.processed >= quota.limit) break; // teto por passe também
@@ -80,7 +91,7 @@ export async function processApplicationQueue(ctx) {
       // do job guarda o id do portal; 'linkedin'/'linkedin-jobs' ou vazio
       // significam Easy Apply do LinkedIn.
       const isLinkedIn = !job.portal || job.portal === 'linkedin' || job.portal === 'linkedin-jobs';
-      if (!isLinkedIn) {
+      if (!isLinkedIn && applyToPortal) {
         await applyToPortal(ctx, { job, portalId: job.portal, dryRun });
       } else if (job.url) {
         await applyToJob(ctx, { job, dryRun });

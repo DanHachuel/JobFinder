@@ -15,22 +15,57 @@
  *   POST /api/jobs/portals/search     busca em portal externo (Indeed/Gupy)
  *   POST /api/jobs/:id/apply-portal   candidatura em portal externo (dry-run: print sem enviar)
  *   POST /api/jobs/linkedin/apply     Fluxo A: Easy Apply no LinkedIn (nativo)
+ *
+ * Tolerância de boot (0.1.31): o motor de portais é carregado via import
+ * dinâmico em try/catch — se QUALQUER módulo de portais falhar (arquivo
+ * ausente no runtime, dependência quebrada, JSON inválido), o servidor web
+ * CONTINUA de pé e a stack completa vai para o jobfinder.log; as rotas de
+ * portais respondem 501 com a mensagem do erro em vez de derrubar o processo.
  */
 import express, { Router } from 'express';
 
 import { asyncRoute, notFound } from '../middleware/errors.mjs';
 import { extractText, parseResume } from '../services/jobs/resumeParser.mjs';
 import { searchJobs, saveJob, setJobStatus, scoreJob } from '../services/jobs/jobSearch.mjs';
-import { listPortals } from '../services/jobs/portals/PortalsRegistry.js';
-import { searchPortal, searchPortals, applyToPortal, portalQuota } from '../services/jobs/portals/portalApply.mjs';
-import { LinkedInAdapter } from '../services/jobs/portals/LinkedInAdapter.js';
 
-/** Fluxo A (LinkedIn): adapter nativo — nunca se mistura aos portais. */
-const linkedIn = new LinkedInAdapter();
-
-export function jobsRoutes(ctx) {
+export async function jobsRoutes(ctx) {
   const { store, logger, config } = ctx;
   const router = Router();
+
+  // Motor de portais: carregamento tolerante (forense do "servidor encerrou
+  // com code 1"). Se o import de qualquer módulo de portais falhar, logamos
+  // a STACK completa e seguimos de pé — as rotas de portais devolvem 501.
+  let portals = null;
+  try {
+    const [registry, apply, linkedIn] = await Promise.all([
+      import('../services/jobs/portals/PortalsRegistry.js'),
+      import('../services/jobs/portals/portalApply.mjs'),
+      import('../services/jobs/portals/LinkedInAdapter.js'),
+    ]);
+    portals = {
+      listPortals: registry.listPortals,
+      // Multi-portal: preferir a versão que aceita `portals: [...]` (busca em
+      // uma única requisição com todos os portais selecionados).
+      searchPortal: apply.searchPortals ?? apply.searchPortal,
+      applyToPortal: apply.applyToPortal,
+      portalQuota: apply.portalQuota,
+      LinkedInAdapter: linkedIn.LinkedInAdapter,
+    };
+  } catch (err) {
+    logger?.error('jobs', 'falha ao carregar o motor de portais (servidor segue de pé)', {
+      message: err?.message,
+      stack: err?.stack,
+    });
+  }
+
+  /** Responde 501 quando o motor de portais não carregou. */
+  const portalUnavailable = (res) =>
+    res.status(501).json({
+      error: {
+        code: 'portal_unavailable',
+        message: 'O motor de portais não carregou — veja o detalhe em jobfinder.log.',
+      },
+    });
 
   router.get(
     '/resume',
@@ -131,6 +166,93 @@ export function jobsRoutes(ctx) {
     })
   );
 
+  // ---- Fase 4: catálogo de portais (Fluxo B) ---------------------------
+  router.get(
+    '/jobs/portals',
+    asyncRoute((req, res) => {
+      if (!portals) return portalUnavailable(res);
+      res.json({ portals: portals.listPortals(), quota: portals.portalQuota(ctx) });
+    })
+  );
+
+  // ---- Fase 4: busca em portal externo ---------------------------------
+  router.post(
+    '/jobs/portals/search',
+    asyncRoute(async (req, res) => {
+      if (!portals) return portalUnavailable(res);
+      const body = req.body ?? {};
+      if (!body.portalId && !(Array.isArray(body.portals) && body.portals.length)) {
+        throw Object.assign(new Error('portalId (ou portals: [...]) é obrigatório.'), { status: 400, code: 'bad_request' });
+      }
+      if (!String(body.query ?? body.title ?? '').trim()) {
+        throw Object.assign(new Error('Informe o cargo desejado (query).'), { status: 400, code: 'bad_request' });
+      }
+      const ids = Array.isArray(body.portals) && body.portals.length ? body.portals : [String(body.portalId)];
+      const result = await portals.searchPortal(ctx, {
+        portals: ids,
+        portalId: ids[0],
+        country: String(body.country ?? 'BR'),
+        query: String(body.query ?? body.title ?? ''),
+        location: String(body.location ?? ''),
+      });
+      res.json(result);
+    })
+  );
+
+  // ---- Fase 4: candidatura em portal externo --------------------------
+  router.post(
+    '/jobs/:id/apply-portal',
+    asyncRoute(async (req, res) => {
+      if (!portals) return portalUnavailable(res);
+      const job = store.find('jobs.json', req.params.id) ?? req.body?.job;
+      if (!job?.url) throw notFound('Job');
+      const result = await portals.applyToPortal(ctx, {
+        job,
+        portalId: req.body?.portalId ?? job.portal,
+        dryRun: req.body?.dryRun,
+        answers: req.body?.answers ?? {},
+        country: req.body?.country,
+      });
+      if (job.id) await store.patch('jobs.json', job.id, { status: 'applied' }).catch(() => {});
+      res.status(201).json(result);
+    })
+  );
+
+  // ---- Fase 4: candidatura genérica (rota usada pela UI) ---------------
+  router.post(
+    '/jobs/portals/apply',
+    asyncRoute(async (req, res) => {
+      if (!portals) return portalUnavailable(res);
+      const result = await portals.applyToPortal(ctx, req.body ?? {});
+      res.status(201).json(result);
+    })
+  );
+
+  // ---- Fase 4: Fluxo A (LinkedIn nativo) --------------------------------
+  const linkedIn = portals ? new portals.LinkedInAdapter() : null;
+
+  router.post(
+    '/jobs/linkedin/apply',
+    asyncRoute(async (req, res) => {
+      if (!linkedIn) return portalUnavailable(res);
+      const job = store.find('jobs.json', req.body?.id ?? '') ?? req.body?.job;
+      if (!job?.url) throw notFound('Job');
+      const result = await linkedIn.applyToJob(ctx, { job, dryRun: req.body?.dryRun });
+      if (job.id) await store.patch('jobs.json', job.id, { status: 'applied' }).catch(() => {});
+      res.status(201).json(result);
+    })
+  );
+
+  // ---- Fase 4: busca LinkedIn (atalho explícito do Fluxo A) -------------
+  router.post(
+    '/jobs/linkedin/search',
+    asyncRoute(async (req, res) => {
+      if (!linkedIn) return portalUnavailable(res);
+      const result = await linkedIn.searchJobs(ctx, req.body ?? {});
+      res.json(result);
+    })
+  );
+
   router.get(
     '/jobs/stats',
     asyncRoute((req, res) => {
@@ -153,104 +275,6 @@ export function jobsRoutes(ctx) {
         resumeLoaded: Boolean(resume?.text),
         skillsFound: resume?.skills?.length ?? 0,
       });
-    })
-  );
-
-  // ---- Fase 4: catálogo de portais (Fluxo B) ---------------------------
-  router.get(
-    '/jobs/portals',
-    asyncRoute((req, res) => {
-      res.json({ portals: listPortals(), quota: portalQuota(ctx) });
-    })
-  );
-
-  // ---- Fase 4: busca em portal(is) externo(s) ---------------------------
-  // Aceita o multi-select da UI (`portals: ['indeed','gupy']`) ou o atalho
-  // de um portal só (`portalId`).
-  router.post(
-    '/jobs/portals/search',
-    asyncRoute(async (req, res) => {
-      const body = req.body ?? {};
-      if (!String(body.query ?? body.title ?? '').trim()) {
-        throw Object.assign(new Error('Informe o cargo desejado (query).'), { status: 400, code: 'bad_request' });
-      }
-      const multi = Array.isArray(body.portals) && body.portals.length > 0;
-      if (!multi && !body.portalId) {
-        throw Object.assign(new Error('Selecione ao menos um portal.'), { status: 400, code: 'bad_request' });
-      }
-      const result = multi
-        ? await searchPortals(ctx, {
-            portals: body.portals,
-            country: String(body.country ?? 'BR'),
-            query: String(body.query ?? body.title ?? ''),
-            location: String(body.location ?? ''),
-          })
-        : await searchPortal(ctx, {
-            portalId: String(body.portalId),
-            country: String(body.country ?? 'BR'),
-            query: String(body.query ?? body.title ?? ''),
-            location: String(body.location ?? ''),
-          });
-      res.json(result);
-    })
-  );
-
-  // ---- Fase 4: candidatura em portal externo --------------------------
-  router.post(
-    '/jobs/:id/apply-portal',
-    asyncRoute(async (req, res) => {
-      const job = store.find('jobs.json', req.params.id) ?? req.body?.job;
-      if (!job?.url) throw notFound('Job');
-      const result = await applyToPortal(ctx, {
-        job,
-        portalId: req.body?.portalId ?? job.portal,
-        dryRun: req.body?.dryRun,
-        answers: req.body?.answers ?? {},
-        country: req.body?.country,
-      });
-      if (job.id) await store.patch('jobs.json', job.id, { status: 'applied' }).catch(() => {});
-      res.status(201).json(result);
-    })
-  );
-
-  // ---- Fase 4: candidatura direta num resultado de busca (job no body) --
-  router.post(
-    '/jobs/portals/apply',
-    asyncRoute(async (req, res) => {
-      const job = req.body?.job ?? req.body ?? {};
-      if (!job?.url) {
-        throw Object.assign(new Error('job.url é obrigatório.'), { status: 400, code: 'bad_request' });
-      }
-      const result = await applyToPortal(ctx, {
-        job,
-        portalId: req.body?.portalId ?? req.body?.portal ?? job.portal,
-        dryRun: req.body?.dryRun,
-        answers: req.body?.answers ?? {},
-        country: req.body?.country,
-      });
-      if (req.body?.id) await store.patch('jobs.json', req.body.id, { status: 'applied' }).catch(() => {});
-      res.status(201).json(result);
-    })
-  );
-
-  // ---- Fase 4: Fluxo A (LinkedIn nativo) --------------------------------
-  router.post(
-    '/jobs/linkedin/apply',
-    asyncRoute(async (req, res) => {
-      const job = store.find('jobs.json', req.body?.id ?? '') ?? req.body?.job;
-      if (!job?.url) throw notFound('Job');
-      const result = await linkedIn.applyToJob(ctx, { job, dryRun: req.body?.dryRun });
-      if (job.id) await store.patch('jobs.json', job.id, { status: 'applied' }).catch(() => {});
-      res.status(201).json(result);
-    })
-  );
-
-  // ---- Fase 4: busca LinkedIn (atalho explícito do Fluxo A) -------------
-  router.post(
-    '/jobs/linkedin/search',
-    asyncRoute(async (req, res) => {
-      const result = await linkedIn.searchJobs(ctx, req.body ?? {});
-      res.json(result);
     })
   );
 

@@ -224,6 +224,18 @@ export function setupRuntime(home) {
     appendInstallLog(dest, `código copiado para ${dest}`);
 
     installRuntimeDependencies(dest);
+    // Validação da cópia (ação 3): o motor de portais PRECISA chegar ao
+    // runtime, senão o servidor do runtime morre com MODULE_NOT_FOUND.
+    const requiredModules = [
+      'src/server/services/jobs/portals/PortalsRegistry.js',
+      'src/server/services/jobs/portals/portalApply.mjs',
+      'src/server/services/jobs/portals/LinkedInAdapter.js',
+      'src/server/services/jobs/resumeParser.mjs',
+    ];
+    const missingModules = requiredModules.filter((rel) => !fs.existsSync(path.join(dest, rel)));
+    if (missingModules.length) {
+      appendInstallLog(dest, `AVISO: módulos ausentes no runtime: ${missingModules.join(', ')}`);
+    }
     ensureChromium(dest);
     appendInstallLog(dest, 'runtime pronto');
   }
@@ -785,7 +797,10 @@ async function commandStart(args) {
   try {
     entry = resolveServerEntry(home);
   } catch (err) {
-    console.error(`[jobfinder] ${err?.message ?? err}`);
+    // Expor a STACK completa: "servidor encerrou com code 1" sozinho não diz
+    // o que quebrou (forense 0.1.31). O motivo fica visível no terminal.
+    console.error('[jobfinder] falha ao preparar o ambiente — stack completa:');
+    console.error(err?.stack ?? err?.message ?? String(err));
     process.exit(1);
     return;
   }

@@ -65,11 +65,15 @@ function installProcessResilience() {
   });
 
   process.on('uncaughtException', (err) => {
+    // Expor SEMPRE a stack completa: "servidor encerrou com code 1" sozinho
+    // não diagnostica nada (forense 0.1.31). O stack vai para o log do
+    // jobfinder.log E para o terminal.
     activeLogger?.error('startup', 'uncaught exception — shutting down', {
       message: err?.message,
       stack: err?.stack,
     });
-    console.error('[jobfinder] uncaught exception:', err);
+    console.error('[jobfinder] uncaught exception — stack completa:');
+    console.error(err?.stack ?? err?.message ?? String(err));
     process.exit(1);
   });
 
@@ -127,7 +131,7 @@ export async function start() {
     logger.warn('startup', 'dry-run mode forced by JOBFINDER_DRY_RUN=1');
   }
 
-  const app = createApp(context);
+  const app = await createApp(context);
 
   const port = Number(process.env.JOBFINDER_PORT) || Number(config.port) || 4040;
   const host = process.env.JOBFINDER_HOST || config.host || '127.0.0.1';

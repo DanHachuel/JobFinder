@@ -6,6 +6,16 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.32] — 2026-12-05
+
+**Fix(Critical): Previne crash no startup (code 1) e expõe stack trace de erros na inicialização dos módulos.**
+
+### Fixed
+
+- **Fim do "servidor encerrou com code 1" sem diagnóstico**: o `uncaughtException` do servidor agora imprime a **stack completa** (`err.stack`) no terminal, e o launcher (`resolveServerEntry`) também. Antes, qualquer exceção no boot morria apenas com a mensagem "encerrou (code 1)".
+- **Blindagem do motor de portais**: os módulos `PortalsRegistry.js`, `portalApply.mjs` e `LinkedInAdapter.js` são carregados via **import dinâmico tolerante** (`jobsRoutes` async + `createApiRouter`/`createApp` await). Se qualquer um falhar (arquivo ausente no runtime, dependência quebrada, JSON inválido), o servidor web **continua de pé**, a stack vai para `jobfinder.log`, e as rotas de portais respondem `501 portal_unavailable` em vez de derrubar o processo. O mesmo padrão foi aplicado ao `processApplicationQueue` no worker: falha ao carregar `portalApply` não mata o worker — o LinkedIn continua.
+- **Validação da cópia do runtime**: `setupRuntime` registra em `runtime-install.log` quando algum arquivo essencial do motor de portais não foi copiado para `~/.jobfinder/runtime` (a causa de `MODULE_NOT_FOUND` no boot do runtime).
+
 ## [0.1.31] - 2026-12-05
 
 **Fix(Arch/UX): Playwright movido para dependências obrigatórias com instalação silenciosa e limite diário editável na UI.**

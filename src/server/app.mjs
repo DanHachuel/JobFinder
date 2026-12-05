@@ -23,7 +23,7 @@ function readPkgVersion() {
   }
 }
 
-export function createApp({ store, logger, config, rateLimiter, dataDir }) {
+export async function createApp({ store, logger, config, rateLimiter, dataDir }) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -45,7 +45,7 @@ export function createApp({ store, logger, config, rateLimiter, dataDir }) {
   app.use('/api/auth', authRoutes({ store, logger, config }));
 
   // Everything else under /api requires an active local session.
-  const api = createApiRouter({ store, logger, config, rateLimiter, dataDir });
+  const api = await createApiRouter({ store, logger, config, rateLimiter, dataDir });
   app.use('/api', requireAuth({ store, logger }), api);
 
   // Static UI (built by Vite). In dev, the Vite server proxies /api here.

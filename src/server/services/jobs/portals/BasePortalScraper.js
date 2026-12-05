@@ -8,8 +8,9 @@
  *   - NUNCA enviar em dry-run: preenche, tira o print e PARA
  *
  * Regras do projeto honradas aqui (ver .agents/skills/):
- *   runtime-guard   — Playwright opcional (import dinâmico), navegador
- *                     sempre fechado no finally, timeouts explícitos
+ *   runtime-guard   — navegador de automação (Playwright) carregado por
+ *                     import dinâmico, sempre fechado no finally, timeouts
+ *                     explícitos
  *   atomic-write-guard — nada de escrita direta em estado: a persistência
  *                     é do chamador (portalApply.mjs), via JsonStore
  *   systemic-view-guard — portal é consumidor invisível do worker
@@ -62,7 +63,7 @@ export class BasePortalScraper {
       return chromium;
     } catch {
       const err = new Error(
-        'Playwright nao encontrado. Instale com: npm i -g playwright && npx playwright install chromium (ou mantenha o dry-run ativo).'
+        'O navegador de automação não está disponível no momento. As candidaturas ficam em dry-run até a preparação terminar — nenhuma ação é enviada.'
       );
       err.code = 'service_unavailable';
       throw err;

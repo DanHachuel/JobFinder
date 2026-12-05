@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.1.28] - 2026-12-05
 
-**Removed + Changed: LLM sempre via API e busca multi-portal em uma única request.**
+**Fix(UX): Correção do upload de PDF, filtro dinâmico de portais por país e ativação da busca no Indeed/Gupy (+ LLM sempre via API e busca multi-portal em uma única request).**
 
 ### Removed
 
@@ -16,7 +16,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- **UI `/vagas` (Fluxo B)**: a busca dos portais selecionados agora vai em **uma única request** (`POST /api/jobs/portals/search` com `portals: [...]`) em vez de uma por portal — o servidor busca em paralelo, ignora os stubs e informa quantos portais sem implementação foram pulados. Resultado: mesma lista deduplicada e ordenada por match, com metade das chamadas.
+- **UI `/vagas` (Fluxo B)**: a busca dos portais selecionados agora vai em **uma única request** (`POST /api/jobs/portals/search` com `portals: [...]`)
+
+### Fixed
+
+- **Upload de currículo (PDF)**: `extractPdfText` chamava `doc.destroy()` incondicionalmente — conforme a build do `pdfjs-dist`, o proxy pode não expor `destroy()` (nem `cleanup()`), e o upload morria com *"Falha ao ler o PDF: doc.destroy is not a function"*. A limpeza agora é tolerante (só chama o método que existir) e o texto extraído é devolvido normalmente. Verificado ponta a ponta com PDF real (texto extraído, skills detectadas) e DOCX real (fixture do mammoth).
+- **Lista de portais na UI**: passou a ser **filtrada pelo país selecionado** — mostra apenas os portais daquele país + os globais (LinkedIn, VisaSponsor.jobs, Jobgether, ExpatJobs.io, Wellfound, Monster, Glassdoor). Selecionar "Alemanha" traz Stepstone, XING, Infojobs, Make it in Germany, Get in IT, ChanceKarte, TalentKompass e os globais; portal do Canadá/Brasil não aparece mais. O título da lista acompanha o país ("Portais de Alemanha") e trocar de país re-seleciona apenas os funcionais do novo país.
+- **Indeed e Gupy sem "em breve"**: aparecem como **funcionais** e clicáveis na lista; o rótulo "em breve" ficou apenas para os stubs.
+
+### Added
+
+- **Países completos no seletor** (13 opções: Brasil, EUA, Canadá, Alemanha, Espanha, Holanda, Austrália, Israel, Finlândia, Lituânia, Dinamarca, Suíça, Reino Unido) — a lista de portais muda dinamicamente com o país.
+- **fase7-portals.mjs** ganhou a seção de UI (22 checks no total): contrato visual do filtro por país via navegador real (BR: Indeed/Gupy funcionais; DE: Stepstone/XING/Infojobs visíveis, Catho/Eluta ocultos).) em vez de uma por portal — o servidor busca em paralelo, ignora os stubs e informa quantos portais sem implementação foram pulados. Resultado: mesma lista deduplicada e ordenada por match, com metade das chamadas.
 
 ## [0.1.27] - 2026-12-05
 

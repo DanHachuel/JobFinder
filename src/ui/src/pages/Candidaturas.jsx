@@ -17,6 +17,8 @@ export default function Candidaturas() {
   const [limits, setLimits] = useState(null);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
+  const [limitDraft, setLimitDraft] = useState(null);
+  const [savingLimit, setSavingLimit] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -42,6 +44,31 @@ export default function Candidaturas() {
       load();
     } catch (err) {
       toast.error(err.message);
+    }
+  };
+
+  /**
+   * Limite diário editável (0.1.29): PUT /api/config grava o
+   * `applicationsPerDay` no config.json e o worker passa a respeitar o novo
+   * valor no tick seguinte — sem reiniciar o app.
+   */
+  const handleSaveLimit = async (event) => {
+    event?.preventDefault?.();
+    const value = Number(limitDraft ?? limits?.limit ?? 20);
+    if (!Number.isInteger(value) || value < 1) {
+      toast.error('Informe um número inteiro maior que zero.');
+      return;
+    }
+    setSavingLimit(true);
+    try {
+      await api.put('/config', { config: { limits: { applicationsPerDay: value } } });
+      toast.success(`Limite diário atualizado para ${value}`);
+      setLimitDraft(null);
+      load();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSavingLimit(false);
     }
   };
 
@@ -128,20 +155,38 @@ export default function Candidaturas() {
             <div className="mt-6">
               {limits && <QuotaBar used={limits.used} limit={limits.limit} label="Candidaturas hoje" tone="bg-emerald-500" />}
             </div>
+            <form className="mt-4 flex items-end gap-2" onSubmit={handleSaveLimit}>
+              <div className="flex-1">
+                <label className="label" htmlFor="dailyLimit">
+                  Candidaturas por dia
+                </label>
+                <input
+                  id="dailyLimit"
+                  type="number"
+                  min={1}
+                  max={500}
+                  step={1}
+                  className="input"
+                  value={limitDraft ?? limits?.limit ?? 20}
+                  onChange={(event) => setLimitDraft(event.target.value === '' ? '' : Number(event.target.value))}
+                />
+              </div>
+              <button className="btn-primary" type="submit" disabled={savingLimit}>
+                {savingLimit ? 'Salvando...' : 'Salvar Limite'}
+              </button>
+            </form>
             <p className="mt-4 text-xs text-gray-400">
-              Padrão 20/dia (configurável). Cada candidatura passa pelo rate limiter com delays humanos e reutiliza a sessão do
-              navegador com os cookies conectados.
+              O novo valor vale na hora: o worker respeita o limite no próximo ciclo, sem precisar reiniciar o app.
             </p>
           </div>
 
           <div className="card">
             <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Sobre o Easy Apply</h3>
             <p className="mt-3 text-xs text-gray-500">
-              A automação usa Playwright (opcional). Sem ele instalado — ou com dry-run ativo — o app registra a candidatura como
-              <strong> dry-run</strong> e nada é enviado. Formulários complexos retornam <strong>intervenção manual</strong> com
-              screenshot salvo no servidor.
+              O motor de automação está ativo e o navegador está configurado para realizar as candidaturas em segundo plano. Com o
+              modo dry-run ativo o app registra a candidatura como <strong>dry-run</strong> e nada é enviado. Formulários complexos
+              retornam <strong>intervenção manual</strong> com screenshot salvo no servidor.
             </p>
-            <p className="mt-3 text-xs text-gray-400">Instalar sob demanda: npm i -g playwright &amp;&amp; npx playwright install chromium</p>
           </div>
         </div>
       </div>

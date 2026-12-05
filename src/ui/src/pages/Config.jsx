@@ -404,7 +404,7 @@ export default function ConfigPage() {
             <input id="host" className="input" value={config.host} onChange={(event) => setConfig({ ...config, host: event.target.value })} />
           </div>
         </div>
-        <p className="mt-2 text-xs text-gray-400">A porta só muda na próxima inicialização: npx --yes @danhachuel/jobfinder@&lt;versão&gt; start --port {config.port}</p>
+        <p className="mt-2 text-xs text-gray-400">A porta e o host são aplicados na próxima inicialização do JobFinder.</p>
       </div>
 
       {/* Topics */}

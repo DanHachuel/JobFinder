@@ -127,6 +127,42 @@ try {
   const afterQueue = await api('GET', '/applications');
   check('applications.json registra o dry-run do portal', (afterQueue.json?.items ?? afterQueue.json?.applications ?? []).some((a) => a?.source === first?.portal || a?.authMode?.includes(first?.portal ?? 'none') || a?.jobId === first?.jobId) || queueResult.processed >= 1);
   check('limite por passe respeitado', queueResult.processed <= (queueResult.limit ?? 20));
+
+  // ---- 6. UI /vagas: filtro de portais por país (contrato visual) --------
+  console.log('\n== 6. UI /vagas: abas e filtro por país ==');
+  let uiBrowser = null;
+  try {
+    const { chromium } = await import('playwright');
+    uiBrowser = await chromium.launch({ headless: true });
+    const uiPage = await uiBrowser.newPage();
+    await uiPage.goto(`http://127.0.0.1:${PORT}/login`, { waitUntil: 'networkidle' });
+    for (const input of await uiPage.locator('input').all()) {
+      const type = await input.getAttribute('type');
+      if (type === 'email' || type === 'text') await input.fill('dan.hachuel@gmail.com');
+      if (type === 'password') await input.fill('123456');
+    }
+    await uiPage.locator('button[type="submit"]').first().click().catch(() => {});
+    await wait(2500);
+    await uiPage.goto(`http://127.0.0.1:${PORT}/vagas`, { waitUntil: 'networkidle' });
+    await uiPage.locator('button:has-text("Portais externos")').first().click();
+    await wait(1200);
+
+    const brText = await uiPage.locator('body').innerText();
+    check('BR: Indeed e Gupy listados como funcionais (sem "em breve")', /Indeed/.test(brText) && /Gupy/.test(brText) && !/Indeed\s+em breve/.test(brText));
+
+    await uiPage.locator('#portalCountry').selectOption('DE');
+    await wait(1200);
+    const deText = await uiPage.locator('body').innerText();
+    check('DE: título vira "Portais de Alemanha"', /Portais de Alemanha/i.test(deText));
+    check('DE: Stepstone/XING/Infojobs aparecem', /Stepstone/.test(deText) && /XING/.test(deText) && /Infojobs/.test(deText));
+    check('DE: Catho (Brasil) e Eluta (Canadá) NÃO aparecem', !/Catho/.test(deText) && !/Eluta/.test(deText));
+  } catch (err) {
+    failed += 1;
+    console.log(`  FAIL exceção na UI: ${err.message}`);
+  } finally {
+    await uiBrowser?.close().catch(() => {});
+  }
+
 } catch (err) {
   failed += 1;
   console.log(`  FAIL exceção no teste: ${err.message}\n${err.stack?.split('\n').slice(1, 4).join('\n')}`);

@@ -61,7 +61,15 @@ async function extractPdfText(buffer) {
       const textContent = await content.getTextContent();
       chunks.push(textContent.items.map((item) => (typeof item.str === 'string' ? item.str : '')).join(' '));
     }
-    await doc.destroy();
+    // Limpeza tolerante: conforme a build do pdfjs-dist, o proxy pode expor
+    // destroy(), cleanup() ou nenhum dos dois (forense 0.1.28: chamar
+    // destrói o upload com "doc.destroy is not a function"). Extrair o texto
+    // já aconteceu — liberar o worker é melhor esforço.
+    if (typeof doc?.destroy === 'function') {
+      await doc.destroy().catch(() => {});
+    } else if (typeof doc?.cleanup === 'function') {
+      await doc.cleanup().catch(() => {});
+    }
     return chunks.join('\n');
   } catch (err) {
     throw Object.assign(new Error(`Falha ao ler o PDF: ${err.message}`), { status: 400, code: 'bad_request' });

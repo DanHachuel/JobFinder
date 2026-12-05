@@ -19,6 +19,23 @@ import { formatPercent, scoreBarColor, scoreTone } from '../lib/format.js';
 
 const IA_THRESHOLD = 70;
 
+/** Países oferecidos na busca de portais (o mesmo filtro vale para a lista). */
+const COUNTRY_OPTIONS = [
+  { value: 'BR', label: 'Brasil' },
+  { value: 'US', label: 'Estados Unidos' },
+  { value: 'CA', label: 'Canadá' },
+  { value: 'DE', label: 'Alemanha' },
+  { value: 'ES', label: 'Espanha' },
+  { value: 'NL', label: 'Holanda' },
+  { value: 'AU', label: 'Austrália' },
+  { value: 'IL', label: 'Israel' },
+  { value: 'FI', label: 'Finlândia' },
+  { value: 'LT', label: 'Lituânia' },
+  { value: 'DK', label: 'Dinamarca' },
+  { value: 'CH', label: 'Suíça' },
+  { value: 'UK', label: 'Reino Unido' },
+];
+
 export default function Vagas() {
   const toast = useToast();
   const { linkedin } = useAppState();
@@ -67,6 +84,28 @@ export default function Vagas() {
       })
       .catch(() => setPortals([]));
   }, []);
+
+  /** Rótulo amigável do país selecionado. */
+  const countryLabel = (code) => COUNTRY_OPTIONS.find((option) => option.value === code)?.label ?? code;
+
+  /**
+   * Portais visíveis: os do país selecionado + os globais ('*').
+   * A lista muda dinamicamente ao trocar o país — nada de porta do Canadá
+   * numa busca da Alemanha.
+   */
+  const countryPortals = React.useMemo(
+    () =>
+      portals
+        .filter((p) => p.countries?.includes('*') || p.countries?.includes(country))
+        .sort((a, b) => Number(b.status === 'implemented') - Number(a.status === 'implemented') || a.name.localeCompare(b.name)),
+    [portals, country]
+  );
+
+  /** Trocar de país: mantém selecionados apenas os funcionais do novo país. */
+  useEffect(() => {
+    const visible = portals.filter((p) => (p.countries?.includes('*') || p.countries?.includes(country)) && p.status === 'implemented');
+    setSelected(visible.map((p) => p.id));
+  }, [country, portals]);
 
   const upload = async (file) => {
     if (!file) return;
@@ -262,32 +301,32 @@ export default function Vagas() {
                 <div>
                   <label className="label" htmlFor="portalCountry">País da busca</label>
                   <select id="portalCountry" className="input" value={country} onChange={(event) => setCountry(event.target.value)}>
-                    <option value="BR">Brasil</option>
-                    <option value="US">Estados Unidos</option>
-                    <option value="CA">Canadá</option>
-                    <option value="DE">Alemanha</option>
-                    <option value="ES">Espanha</option>
-                    <option value="NL">Holanda</option>
-                    <option value="AU">Austrália</option>
-                    <option value="IL">Israel</option>
+                    {COUNTRY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
-                  <p className="label">Portais ({selected.length} selecionado(s))</p>
+                  <p className="label">Portais de {countryLabel(country)} ({selected.length} selecionado(s))</p>
                   <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border border-gray-100 p-3 dark:border-gray-800">
-                    {portals.map((portal) => {
+                    {countryPortals.map((portal) => {
                       const implemented = portal.status === 'implemented';
                       return (
-                        <label key={portal.id} className={`flex items-center gap-2 text-sm ${implemented ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400'}`} title={implemented ? portal.name : `${portal.name} — em breve`}>
+                        <label key={portal.id} className={`flex items-center gap-2 text-sm ${implemented ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400'}`} title={implemented ? portal.name : `${portal.name} - em breve`}>
                           <input type="checkbox" className="h-4 w-4 accent-indigo-500" disabled={!implemented} checked={selected.includes(portal.id)} onChange={() => togglePortal(portal.id)} />
                           {portal.name}
-                          <span className="text-xs text-gray-400">{portal.countries?.join(', ')}</span>
-                          {!implemented && <span className="text-xs italic">em breve</span>}
+                          {!implemented && <span className="text-xs italic text-gray-400">em breve</span>}
+                          {implemented && <span className="text-xs text-emerald-600">funcional</span>}
                         </label>
                       );
                     })}
+                    {countryPortals.length === 0 && (
+                      <p className="text-xs text-gray-400">Nenhum portal mapeado para este país ainda.</p>
+                    )}
                   </div>
-                  <p className="mt-1 text-xs text-gray-400">Prova de conceito desta fase: Indeed e Gupy. Os demais portais já estão mapeados e chegam em breve.</p>
+                  <p className="mt-1 text-xs text-gray-400">
+                    Indeed e Gupy estão funcionais. Os demais portais do país já estão mapeados e chegam em breve.
+                  </p>
                 </div>
               </>
             )}

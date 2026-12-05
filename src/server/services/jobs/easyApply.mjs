@@ -99,7 +99,7 @@ export async function applyToJob(ctx, input) {
   }
 }
 
-/** Playwright is an optional dependency — loaded on demand. */
+/** Navegador de automação (Playwright) — carregado sob demanda. */
 async function loadPlaywright() {
   try {
     const { chromium } = await import('playwright');
@@ -108,7 +108,7 @@ async function loadPlaywright() {
     throw new HttpError(
       503,
       'service_unavailable',
-      'Playwright nao encontrado. Instale com: npm i -g playwright && npx playwright install chromium (ou mantenha dry-run ativo).'
+      'O navegador de automação não está disponível no momento. As candidaturas ficam em dry-run até a preparação terminar — nenhuma ação é enviada.'
     );
   }
 }

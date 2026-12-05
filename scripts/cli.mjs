@@ -197,14 +197,17 @@ export function setupRuntime(home) {
       copyTree(uiDist, path.join(tmp, 'src', 'ui', 'dist'));
     }
     // package.json enxuto: só o que o servidor precisa. Sem pm2 (ferramenta do
-    // launcher, não do runtime) e sem devDependencies.
+    // launcher, não do runtime) e sem devDependencies. O Playwright é
+    // dependência OBRIGATÓRIA desde a 0.1.29 (motor das candidaturas) — entra
+    // em `dependencies` e o Chromium é baixado silenciosamente por
+    // `ensureChromium` logo após a instalação.
     // `allowScripts` (npm 11/12): NENHUMA das dependências de produção tem
     // preinstall/install/postinstall — verificado com `npm view <pkg> scripts`
-    // (express/mammoth só têm lint/test; pdfjs-dist não tem scripts). Objeto
-    // VAZIO é, portanto, a autorização correta e mínima: a instalação não
-    // precisa executar nada de terceiros. A flag `--allow-scripts` NÃO é
-    // usada: em installs com escopo de projeto ela é rejeitada com
-    // EALLOWSCRIPTS — a permissão vive no package.json.
+    // (express/mammoth só têm lint/test; pdfjs-dist e playwright não têm
+    // scripts). Objeto VAZIO é, portanto, a autorização correta e mínima: a
+    // instalação não precisa executar nada de terceiros. A flag
+    // `--allow-scripts` NÃO é usada: em installs com escopo de projeto ela é
+    // rejeitada com EALLOWSCRIPTS — a permissão vive no package.json.
     const runtimePkg = {
       name: pkg.name,
       version: VISUAL_VERSION,
@@ -212,10 +215,6 @@ export function setupRuntime(home) {
       type: 'module',
       allowScripts: {},
       dependencies: { ...(pkg.dependencies ?? {}) },
-      // playwright continua opcional: só o Easy Apply ao vivo o usa.
-      ...(pkg.optionalDependencies?.playwright
-        ? { optionalDependencies: { playwright: pkg.optionalDependencies.playwright } }
-        : {}),
     };
     fs.writeFileSync(path.join(tmp, 'package.json'), `${JSON.stringify(runtimePkg, null, 2)}\n`, 'utf8');
     fs.writeFileSync(path.join(tmp, '.version'), `${VISUAL_VERSION}\n`, 'utf8');
@@ -225,6 +224,7 @@ export function setupRuntime(home) {
     appendInstallLog(dest, `código copiado para ${dest}`);
 
     installRuntimeDependencies(dest);
+    ensureChromium(dest);
     appendInstallLog(dest, 'runtime pronto');
   }
 
@@ -396,6 +396,90 @@ function installRuntimeDependencies(runtimeRoot) {
     `Não foi possível preparar o ambiente do JobFinder agora. Feche e abra novamente para uma nova tentativa. ` +
       `Detalhes em: ${installLogPath(runtimeRoot)}`
   );
+}
+
+/** Marcador de "Chromium já baixado" (guarda a versão do playwright). */
+const CHROMIUM_MARKER = '.chromium';
+
+/** Versão declarada do playwright (ex.: '1.65.0' de '^1.65.0'). */
+function playwrightDeclaredVersion() {
+  const raw = pkg.dependencies?.playwright ?? pkg.optionalDependencies?.playwright ?? '';
+  const match = String(raw).match(/(\d+\.\d+\.\d+)/);
+  return match ? match[1] : '';
+}
+
+/**
+ * CHROMIUM SILENCIOSO (0.1.29): o motor de automação das candidaturas usa o
+ * Playwright, e o Playwright só funciona com o binário do navegador. Desde
+ * esta versão o download acontece nos bastadores, durante a preparação do
+ * runtime — `stdio: 'ignore'`, nada de log técnico no terminal do usuário
+ * (regras 9/10 do AGENTS.md). O diagnóstico vai para <home>/runtime-install.log.
+ *
+ * O download é IDEMPOTENTE e razoavelmente rápido quando o navegador já está
+ * no cache global do usuário (~/.cache/ms-playwright ou
+ * %LOCALAPPDATA%/ms-playwright): um marcador com a versão evita repetir a
+ * verificação a cada start.
+ *
+ * Falha aqui NÃO derruba o app: sem o binário as candidaturas continuam em
+ * dry-run (comportamento seguro) e a próxima preparação tenta de novo.
+ * `JOBFINDER_NO_CHROMIUM=1` pula o passo (desenvolvimento/testes).
+ *
+ * @param {string} runtimeRoot diretório do runtime permanente
+ * @returns {boolean} true quando o Chromium está disponível
+ */
+export function ensureChromium(runtimeRoot) {
+  if (process.env.JOBFINDER_NO_CHROMIUM === '1') {
+    appendInstallLog(runtimeRoot, 'chromium: pulado (JOBFINDER_NO_CHROMIUM=1)');
+    return false;
+  }
+  const marker = path.join(runtimeRoot, CHROMIUM_MARKER);
+  const version = playwrightDeclaredVersion();
+  try {
+    if (version && fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim() === version) {
+      return true; // já baixado para esta versão do playwright
+    }
+  } catch {
+    /* marcador ilegível: rebaixa */
+  }
+
+  // CLI local primeiro (o playwright já está no node_modules do runtime) —
+  // evita qualquer download extra via npx.
+  const cli = [
+    path.join(runtimeRoot, 'node_modules', 'playwright', 'cli.js'),
+    path.join(PKG_ROOT, 'node_modules', 'playwright', 'cli.js'),
+  ].find((file) => fs.existsSync(file));
+
+  // Preloads do operador (NODE_OPTIONS) não vazam para o instalador.
+  const { NODE_OPTIONS: _appPreloads, ...cleanEnv } = process.env;
+  const result = cli
+    ? spawnSync(process.execPath, [cli, 'install', 'chromium'], {
+        windowsHide: true,
+        stdio: 'ignore',
+        encoding: 'utf8',
+        timeout: 15 * 60 * 1000,
+        env: cleanEnv,
+      })
+    : spawnSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['--yes', `playwright@${version || 'latest'}`, 'install', 'chromium'], {
+        windowsHide: true,
+        shell: process.platform === 'win32', // .cmd não executa sem shell no Windows
+        stdio: 'ignore',
+        encoding: 'utf8',
+        timeout: 15 * 60 * 1000,
+        env: cleanEnv,
+      });
+
+  if (result.error || result.status !== 0) {
+    const detail = result.error?.message ?? `código ${result.status ?? 'desconhecido'}`;
+    appendInstallLog(runtimeRoot, `chromium: download falhou (${detail}) — candidaturas seguem em dry-run até a próxima preparação`);
+    return false;
+  }
+  try {
+    fs.writeFileSync(marker, `${version}\n`, 'utf8');
+  } catch {
+    /* marcador é melhor esforço */
+  }
+  appendInstallLog(runtimeRoot, `chromium: pronto (playwright ${version || '—'})`);
+  return true;
 }
 
 /** Entrypoint a executar: runtime permanente (padrão) ou o próprio pacote (dev). */
@@ -655,6 +739,16 @@ function commandInstall({ dataDir }) {
   console.log(` Diretório de dados: ${home}`);
   if (!isDataDirHealthy(home)) {
     console.error('[jobfinder] diretório de dados incompleto. Verifique permissões e tente novamente.');
+    process.exitCode = 1;
+    return;
+  }
+  // ZERO-TOUCH: o `install` já prepara o runtime permanente (código,
+  // dependências e o navegador do motor de automação) — em silêncio, para
+  // que o primeiro start não pague a preparação inteira.
+  try {
+    setupRuntime(home);
+  } catch (err) {
+    console.error(`[jobfinder] ${err?.message ?? err}`);
     process.exitCode = 1;
     return;
   }

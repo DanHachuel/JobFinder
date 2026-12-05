@@ -6,7 +6,25 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.26] — 2026-12-03
+## [0.1.27] — 2026-12-05
+
+**Feat(Jobs): Criação do Portal Connector Engine, integração inicial com Indeed/Gupy, Match via LLM configurado e UI de Vagas.**
+
+### Added
+
+- **Portal Connector Engine (Fluxo B)** em `src/server/services/jobs/portals/`:
+  - **PortalsRegistry.js** — catálogo com **todos os portais do PORTAIS.md** (Indeed, Gupy, Catho, Nerdin, Stepstone, XING, Infojobs, EURES, SEEK, Jobbird, Drushim, Dice, Jobs.ch, Work in Finland, CV Bankas etc., com países cobertos). Apenas **Indeed e Gupy implementados** (prova de conceito); os demais são `stub` mapeados para implementação futura. Índice por id à prova de duplicatas e `buildSearchUrl` que resolve o domínio local do Indeed por país.
+  - **BasePortalScraper.js** — classe base no padrão AmmarAR97/linkedin-job-automation: sessão reutilizada por cookies, ritmo humano (`randomSleep`/digitação caractere a caractere), formulários multi-step (input/select/textarea), **dry-run como regra de ouro** (preenche, tira print em `<home>/screenshots/` e NÃO clica em enviar) e evidência em `needs_intervention`.
+  - **IndeedPortal.js / GupyPortal.js** — scrapers POC com seletores reais e modo determinístico (`JOBFINDER_PORTALS_MOCK=1`) usado pelos testes de contrato.
+  - **portalApply.mjs** — orquestrador: busca pontuada, candidatura com **quota diária configurável (padrão 20/dia)** persistida em `applications.json` (sempre via JsonStore) e `JOBFINDER_NPM_REGISTRY`/respostas a perguntas abertas.
+  - **portalMatch.mjs** — match 0-100 + lacunas usando **o LLM configurado pelo usuário na tela de Configurações** (OpenAI, DeepSeek, Anthropic ou qualquer endpoint OpenAI-compatible — nada de provider fixo no código), com **fallback local** (TF-IDF) quando não há credencial ou o LLM falha. A resposta a perguntas abertas do formulário ("Por que quer trabalhar aqui?") também é gerada pelo LLM configurado.
+  - **LinkedInAdapter.js** — **Fluxo A separado**: fachada sobre o motor nativo do LinkedIn (busca + Easy Apply por cookies do canal, comportamento humano). Os dois fluxos nunca se misturam.
+- **Rotas**: `GET /api/jobs/portals` (catálogo + quota), `POST /api/jobs/portals/search`, `POST /api/jobs/:id/apply-portal`, `POST /api/jobs/linkedin/apply`, `POST /api/jobs/linkedin/search`.
+- **Worker**: fila de candidaturas — `processApplicationQueue` processa jobs com status `queued` (máximo por passe), respeita a quota diária e o dry-run global; falha vira nota na aplicação, nunca derruba o worker.
+- **UI `/vagas`**: abas **LinkedIn** e **Portais externos** com checkboxes dos portais (só os implementados são clicáveis; os demais aparecem como "em breve"), seletor de país, botão **"Candidatar-se com IA"** quando o match passa de 70, e os resultados mostram portal de origem e quando o match veio da IA.
+- **Testes**: `tests/test_portals.js` (12 verificações) e `scripts/manual-tests/fase7-portals.mjs` (18 verificações ponta a ponta: catálogo completo, busca multi-portal, candidatura dry-run com print, fila do worker com quota/limite por passe).
+
+## [0.1.26] - 2026-12-03
 
 **Fix(Critical): Correção da falha de instalação do runtime (cópia EBUSY/npm) e adição da flag `--debug` para diagnóstico.**
 

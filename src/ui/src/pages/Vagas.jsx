@@ -1,8 +1,13 @@
 ﻿/**
- * Vagas — resume upload + scoring (§5.3.1) and search (§5.3.2).
+ * Vagas — dois fluxos separados (Fase 4):
+ *   Fluxo A: LinkedIn (Easy Apply nativo, sessão por cookies do canal)
+ *   Fluxo B: Portais externos (Engine: catálogo, checkboxes, POC Indeed/Gupy)
+ *
+ *   Aba "Meus Matches": vagas salvas com score (botão "Candidatar-se com IA"
+ *   quando o match passa de 70). Candidaturas têm página própria.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, Search, Save, Trash2, Send, FileText } from 'lucide-react';
+import { Upload, Search, Save, Trash2, Send, FileText, Sparkles, Globe, Briefcase } from 'lucide-react';
 
 import { api, ApiError } from '../lib/api.js';
 import { useToast } from '../components/Toast.jsx';
@@ -11,6 +16,8 @@ import { useAppState } from '../components/Layout.jsx';
 import { Spinner, EmptyState, MetricCard, ProgressBar } from '../components/Widgets.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { formatPercent, scoreBarColor, scoreTone } from '../lib/format.js';
+
+const IA_THRESHOLD = 70;
 
 export default function Vagas() {
   const toast = useToast();
@@ -24,8 +31,14 @@ export default function Vagas() {
   const [saved, setSaved] = useState({ items: [], total: 0, page: 1 });
   const [stats, setStats] = useState(null);
   const [page, setPage] = useState(1);
+  const [flow, setFlow] = useState('linkedin'); // 'linkedin' | 'portais'
 
   const [filters, setFilters] = useState({ title: '', location: '', remote: false });
+
+  // ---- Fluxo B: catálogo de portais ------------------------------------
+  const [portals, setPortals] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [country, setCountry] = useState('BR');
 
   const load = useCallback(async () => {
     try {
@@ -46,6 +59,15 @@ export default function Vagas() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    api.get('/jobs/portals')
+      .then((data) => {
+        setPortals(data.portals ?? []);
+        setSelected((data.portals ?? []).filter((p) => p.status === 'implemented').map((p) => p.id));
+      })
+      .catch(() => setPortals([]));
+  }, []);
+
   const upload = async (file) => {
     if (!file) return;
     setUploading(true);
@@ -53,24 +75,25 @@ export default function Vagas() {
       const result = await api.post(`/resume?fileName=${encodeURIComponent(file.name)}&mimeType=${encodeURIComponent(file.type || '')}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
       setResume(result.resume);
       toast.success(`Currículo processado: ${result.resume.skills.length} skills detectadas.`);
+      if (fileInput.current) fileInput.current.value = '';
     } catch (err) {
       if (err instanceof ApiError) toast.error(err.message);
       else toast.error('Falha ao processar o currículo.');
     } finally {
       setUploading(false);
-      if (fileInput.current) fileInput.current.value = '';
     }
   };
 
-  const search = async () => {
+  // ---- Busca: Fluxo A (LinkedIn) ----------------------------------------
+  const searchLinkedIn = async () => {
     if (!filters.title.trim()) {
       toast.error('Informe o cargo desejado.');
       return;
     }
     setSearching(true);
     try {
-      const data = await api.post('/jobs/search', filters);
-      setResults(data.jobs);
+      const data = await api.post('/jobs/linkedin/search', filters);
+      setResults(data.jobs ?? []);
       if (data.simulated) toast.info('Dry-run: vagas simuladas para explorar o match.');
     } catch (err) {
       toast.error(`Busca falhou: ${err.message}`);
@@ -78,6 +101,38 @@ export default function Vagas() {
       setSearching(false);
     }
   };
+
+  // ---- Busca: Fluxo B (portais selecionados) -----------------------------
+  const searchPortals = async () => {
+    if (!filters.title.trim()) {
+      toast.error('Informe o cargo desejado.');
+      return;
+    }
+    if (selected.length === 0) {
+      toast.error('Selecione ao menos um portal.');
+      return;
+    }
+    setSearching(true);
+    try {
+      const responses = await Promise.all(
+        selected.map((portalId) =>
+          api.post('/jobs/portals/search', { portalId, country, query: filters.title, location: filters.location }).catch((err) => ({ jobs: [], error: err.message, portalId }))
+        )
+      );
+      const merged = responses.flatMap((r) => (r.jobs ?? []).map((job) => ({ ...job, portal: job.portal ?? r.portalId })));
+      const seen = new Set();
+      const unique = merged.filter((job) => (seen.has(job.url) ? false : (seen.add(job.url), true)));
+      unique.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
+      setResults(unique);
+      if (unique.length === 0) toast.info('Nenhuma vaga encontrada nos portais selecionados.');
+    } catch (err) {
+      toast.error(`Busca falhou: ${err.message}`);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const search = flow === 'linkedin' ? searchLinkedIn : searchPortals;
 
   const saveJob = async (job, status) => {
     try {
@@ -98,23 +153,45 @@ export default function Vagas() {
     }
   };
 
-  const apply = async (job) => {
+  /** Candidatar-se com IA: porta correta por fluxo (portal externo ou LinkedIn). */
+  const applyWithAi = async (job, id) => {
     try {
-      const outcome = await api.post('/applications', { job, dryRun: true });
-      toast.success(`Candidatura registrada (${outcome.application.status === 'dry_run' ? 'dry-run' : outcome.application.status}).`);
+      const isPortal = job.portal && job.portal !== 'linkedin-jobs';
+      const endpoint = isPortal ? `/jobs/${id}/apply-portal` : '/jobs/linkedin/apply';
+      const body = isPortal ? { portalId: job.portal, dryRun: true } : { dryRun: true };
+      const outcome = await api.post(endpoint, id ? body : { ...body, job });
+      const status = outcome.application?.status ?? outcome.report?.status;
+      const shot = outcome.application?.report?.screenshot;
+      toast.success(
+        status === 'dry_run'
+          ? `Dry-run: formulário preenchido${shot ? ' e print salvo' : ''} — nada foi enviado.`
+          : `Candidatura registrada (${status}).`
+      );
       load();
     } catch (err) {
       toast.error(`Falha ao candidatar: ${err.message}`);
     }
   };
 
+  const AiButton = ({ job, id }) => (
+    (job.matchScore ?? 0) >= IA_THRESHOLD ? (
+      <button className="btn-primary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, id)} title="Preenche o formulário com IA e respeita o dry-run">
+        <Sparkles className="h-3.5 w-3.5" />
+        Candidatar-se com IA
+      </button>
+    ) : null
+  );
+
+  const togglePortal = (portalId) =>
+    setSelected((current) => (current.includes(portalId) ? current.filter((p) => p !== portalId) : [...current, portalId]));
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
         <MetricCard label="Currículo" value={resume?.skills?.length ? `${resume.skills.length} skills` : 'Não enviado'} hint={resume?.fileName ?? 'PDF, DOCX ou TXT'} />
         <MetricCard label="Vagas salvas" value={saved.total} hint="match semântico" />
-        <MetricCard label="Match médio" value={stats?.averageScore ?? '—'} hint="currículo × vagas salvas" />
-        <MetricCard label="Resultados na busca" value={results.length} hint="score semântico 0–100" />
+        <MetricCard label="Match médio" value={stats?.averageScore ?? '-'} hint="currículo vs vagas salvas" />
+        <MetricCard label="Resultados na busca" value={results.length} hint="score semântico 0-100" />
       </div>
 
       {/* Resume */}
@@ -125,7 +202,7 @@ export default function Vagas() {
           <input ref={fileInput} type="file" accept=".pdf,.docx,.txt,application/pdf,text/plain" className="mt-4 hidden" onChange={(event) => upload(event.target.files?.[0])} />
           <button className="btn-primary mt-2" onClick={() => fileInput.current?.click()} disabled={uploading}>
             <Upload className="h-4 w-4" />
-            {uploading ? 'Processando…' : 'Enviar currículo'}
+            {uploading ? 'Processando.' : 'Enviar currículo'}
           </button>
 
           {resume?.skills?.length > 0 && (
@@ -150,9 +227,19 @@ export default function Vagas() {
           )}
         </div>
 
-        {/* Search */}
+        {/* Busca com abas de fluxo */}
         <div className="card">
-          <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Buscar vagas</h3>
+          <div className="flex gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
+            <button className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition ${flow === 'linkedin' ? 'bg-white text-indigo-600 shadow-sm dark:bg-gray-900' : 'text-gray-500'}`} onClick={() => setFlow('linkedin')}>
+              <Briefcase className="h-4 w-4" />
+              LinkedIn
+            </button>
+            <button className={`flex flex-1 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition ${flow === 'portais' ? 'bg-white text-indigo-600 shadow-sm dark:bg-gray-900' : 'text-gray-500'}`} onClick={() => setFlow('portais')}>
+              <Globe className="h-4 w-4" />
+              Portais externos
+            </button>
+          </div>
+
           <div className="mt-4 space-y-3">
             <div>
               <label className="label" htmlFor="jobTitle">Cargo / palavras-chave</label>
@@ -162,16 +249,53 @@ export default function Vagas() {
               <label className="label" htmlFor="jobLocation">Localização</label>
               <input id="jobLocation" className="input" placeholder="Ex.: São Paulo, Remoto" value={filters.location} onChange={(event) => setFilters({ ...filters, location: event.target.value })} />
             </div>
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={filters.remote} onChange={(event) => setFilters({ ...filters, remote: event.target.checked })} />
-              Somente remotas
-            </label>
+            {flow === 'linkedin' ? (
+              <label className="flex items-center gap-2 text-sm text-gray-600">
+                <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={filters.remote} onChange={(event) => setFilters({ ...filters, remote: event.target.checked })} />
+                Somente remotas
+              </label>
+            ) : (
+              <>
+                <div>
+                  <label className="label" htmlFor="portalCountry">País da busca</label>
+                  <select id="portalCountry" className="input" value={country} onChange={(event) => setCountry(event.target.value)}>
+                    <option value="BR">Brasil</option>
+                    <option value="US">Estados Unidos</option>
+                    <option value="CA">Canadá</option>
+                    <option value="DE">Alemanha</option>
+                    <option value="ES">Espanha</option>
+                    <option value="NL">Holanda</option>
+                    <option value="AU">Austrália</option>
+                    <option value="IL">Israel</option>
+                  </select>
+                </div>
+                <div>
+                  <p className="label">Portais ({selected.length} selecionado(s))</p>
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border border-gray-100 p-3 dark:border-gray-800">
+                    {portals.map((portal) => {
+                      const implemented = portal.status === 'implemented';
+                      return (
+                        <label key={portal.id} className={`flex items-center gap-2 text-sm ${implemented ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400'}`} title={implemented ? portal.name : `${portal.name} — em breve`}>
+                          <input type="checkbox" className="h-4 w-4 accent-indigo-500" disabled={!implemented} checked={selected.includes(portal.id)} onChange={() => togglePortal(portal.id)} />
+                          {portal.name}
+                          <span className="text-xs text-gray-400">{portal.countries?.join(', ')}</span>
+                          {!implemented && <span className="text-xs italic">em breve</span>}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1 text-xs text-gray-400">Prova de conceito desta fase: Indeed e Gupy. Os demais portais já estão mapeados e chegam em breve.</p>
+                </div>
+              </>
+            )}
           </div>
           <button className="btn-primary mt-4 w-full" onClick={search} disabled={searching}>
             <Search className="h-4 w-4" />
-            {searching ? 'Buscando…' : 'Buscar vagas'}
+            {searching ? 'Buscando.' : flow === 'linkedin' ? 'Buscar no LinkedIn' : 'Buscar nos portais'}
           </button>
-          <p className="mt-2 text-xs text-gray-400">Dry-run ativo ({linkedin?.mode ?? 'dry-run'}): use Integrações para conectar e buscar de verdade.</p>
+          {flow === 'linkedin' && (
+            <p className="mt-2 text-xs text-gray-400">Dry-run ativo ({linkedin?.mode ?? 'dry-run'}): use Integrações para conectar e buscar de verdade.</p>
+          )}
         </div>
       </div>
 
@@ -181,11 +305,13 @@ export default function Vagas() {
           <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Resultados ({results.length})</h3>
           <ul className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
             {results.map((job) => (
-              <li key={job.jobId} className="rounded-xl border border-gray-100 p-4 dark:border-gray-800">
+              <li key={job.jobId ?? job.url} className="rounded-xl border border-gray-100 p-4 dark:border-gray-800">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">{job.title}</p>
                     <p className="text-xs text-gray-500">{job.company} · {job.location}{job.easyApply !== null ? (job.easyApply ? ' · Easy Apply' : ' · candidatura externa') : ''}</p>
+                    {job.portal && <span className="mt-1 inline-block badge bg-gray-100 text-gray-600 dark:bg-gray-800">{job.portal}</span>}
+                    {job.source === 'llm' && <span className="ml-1 inline-block badge bg-violet-50 text-violet-600">match por IA</span>}
                   </div>
                   <span className={`text-2xl font-bold ${scoreTone(job.matchScore)}`}>{job.matchScore}</span>
                 </div>
@@ -207,10 +333,11 @@ export default function Vagas() {
                     <Trash2 className="h-3.5 w-3.5" />
                     Descartar
                   </button>
-                  <button className="btn-primary !px-3 !py-1.5 text-xs" onClick={() => apply(job)}>
+                  <button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, null)}>
                     <Send className="h-3.5 w-3.5" />
                     Candidatar-se (dry-run)
                   </button>
+                  <AiButton job={job} id={null} />
                 </div>
               </li>
             ))}
@@ -218,9 +345,9 @@ export default function Vagas() {
         </div>
       )}
 
-      {/* Saved jobs */}
+      {/* Meus Matches */}
       <div className="card">
-        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Vagas salvas</h3>
+        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Meus Matches</h3>
         {saved.items.length === 0 ? (
           <EmptyState icon={FileText} title="Nenhuma vaga salva" hint="Busque vagas acima e salve as que fizerem sentido para seu perfil." />
         ) : (
@@ -230,14 +357,16 @@ export default function Vagas() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{job.title}</p>
                   <p className="text-xs text-gray-500">{job.company} · {job.location}</p>
+                  {job.skillGaps?.length > 0 && <p className="text-xs text-gray-400">Lacunas: {job.skillGaps.join(', ')}</p>}
                 </div>
                 <StatusBadge status={job.status === 'discarded' ? 'discarded' : 'saved'} />
                 <span className={`text-lg font-bold ${scoreTone(job.matchScore)}`}>{job.matchScore}</span>
                 <div className="flex gap-2">
-                  <button className="btn-primary !px-3 !py-1.5 text-xs" onClick={() => apply(job)}>
+                  <button className="btn-secondary !px-3 !py-1.5 text-xs" onClick={() => applyWithAi(job, job.id)}>
                     <Send className="h-3.5 w-3.5" />
-                    Candidatar
+                    Dry-run
                   </button>
+                  <AiButton job={job} id={job.id} />
                   <button className="btn-secondary !px-3 !py-1.5 text-xs !text-red-600" onClick={() => removeSaved(job.id)}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -246,15 +375,9 @@ export default function Vagas() {
             ))}
           </ul>
         )}
-        {saved.total > saved.limit && (
-          <div className="mt-4 flex items-center justify-between text-xs text-gray-500">
-            <span>Página {saved.page} · {saved.total} vagas salvas</span>
-            <div className="flex gap-2">
-              <button className="btn-secondary !px-3 !py-1.5 text-xs" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Anterior</button>
-              <button className="btn-secondary !px-3 !py-1.5 text-xs" disabled={page * saved.limit >= saved.total} onClick={() => setPage((p) => p + 1)}>Próxima</button>
-            </div>
-          </div>
-        )}
+        <p className="mt-4 text-xs text-gray-400">
+          Acompanhe o envio e o histórico em <a className="text-indigo-600 underline" href="/candidaturas">Candidaturas</a> — o worker processa a fila em background respeitando o limite diário.
+        </p>
       </div>
     </div>
   );

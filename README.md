@@ -14,16 +14,16 @@
 |---|---|
 | **Postagens** | Automatic posts from predefined themes (LLM), scheduled posts (date/time), manual text posts, history with filters, preview mandatory before publishing |
 | **Conexões & DMs** | Keyword people search, batch invitations with `{{nome}}`/`{{empresa}}`/`{{cargo}}` variables, DM cascades (up to 5 messages/day, configurable interval, day delays, auto-pause on reply, manual approval), weekly/daily quotas |
-| **Vagas** | Resume upload (PDF/DOCX/TXT) parsed locally, semantic match score 0–100 with skill gaps, job search, save/discard, Easy Apply automation (dry-run first) |
+| **Vagas** | Resume upload (PDF/DOCX/TXT) parsed locally, semantic match score 0–100 with skill gaps, job search, save/discard, Easy Apply automation (dry-run first). **Portal Connector Engine**: busca e candidatura assistida em portais externos (Indeed e Gupy implementados; dezenas de portais mapeados no catálogo), match e respostas de formulário pelo LLM configurado em Configurações, fila de candidaturas processada pelo worker com limite diário configurável. A tela de Vagas separa **LinkedIn** (Fluxo A, Easy Apply nativo) de **Portais externos** (Fluxo B) |
 
 Everything is driven from a React dashboard at `http://localhost:4040` — metric cards, Chart.js charts, progress and quota bars, toasts.
 
-A **background worker** (separate Node process, sempre spawnado do runtime permanente `~/.jobfinder/runtime` — nunca do cache do npx) keeps the queues moving even with the browser closed: scheduled posts are published and DM cascades advance on their own, always respecting the daily limits and the dry-run flag. With an empty queue the worker applies exponential backoff (30 s → 60 s → 2 min → … → 15 min cap) and idles at ~0% CPU; any real work — or resuming it from the UI — snaps the interval back to 30 s.
+A **background worker** (separate Node process, sempre spawnado do runtime permanente `~/.jobfinder/runtime` — nunca do cache do npx) keeps the queues moving even with the browser closed: scheduled posts are published, DM cascades advance on their own, and the job application queue (portais + LinkedIn) is processed — always respecting the daily limits and the dry-run flag. With an empty queue the worker applies exponential backoff (30 s → 60 s → 2 min → … → 15 min cap) and idles at ~0% CPU; any real work — or resuming it from the UI — snaps the interval back to 30 s.
 
 ## Requirements
 
 - **Node.js ≥ 20.19** (developed/tested on Node 22)
-- Optional: **Playwright** for live Easy Apply (`npm i -g playwright && npx playwright install chromium`) — without it, applications stay in dry-run
+- Optional: **Playwright** for live Easy Apply and portal applications (`npm i -g playwright && npx playwright install chromium`) — without it, applications stay in dry-run
 - Optional: **Ollama** running locally for free LLM drafts (`ollama serve`) — or configure OpenAI / DeepSeek / Anthropic keys in the UI
 
 ## Install (delivered per version)
@@ -31,15 +31,15 @@ A **background worker** (separate Node process, sempre spawnado do runtime perma
 Windows / CMD / MobaXterm:
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.25 install
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.25
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.27 install
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.27
 ```
 
 Normal terminal (Linux/Mac):
 
 ```bash
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.25 install
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.25
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.27 install
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.27
 ```
 
 `install` creates `~/.jobfinder/` (config, auth, channels, topics, posts, connections, dm-cascades, jobs, applications, resume, logs). It is safe to re-run: existing data is never overwritten.
@@ -54,12 +54,12 @@ The single first-run account is created in `~/.jobfinder/auth.json` on the first
 # Windows (PowerShell)
 $env:JOBFINDER_INITIAL_EMAIL = "voce@exemplo.com"
 $env:JOBFINDER_INITIAL_PASSWORD = "sua-senha-forte"
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.25
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.27
 
 # Linux / macOS
 JOBFINDER_INITIAL_EMAIL="voce@exemplo.com" \
 JOBFINDER_INITIAL_PASSWORD="sua-senha-forte" \
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.25
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.27
 ```
 
 Alternative: create the account directly in `~/.jobfinder/auth.json` (see the `user` object) before starting the app.
@@ -119,8 +119,8 @@ O foreground é o **comportamento padrão**: `npx @danhachuel/jobfinder` (ou `jo
 ### 1. Foreground (padrão)
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.25           # Windows/CMD/MobaXterm
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.25 --port 4050   # porta customizada
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.27           # Windows/CMD/MobaXterm
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.27 --port 4050   # porta customizada
 node scripts/cli.mjs start --port 4242                               # direto do repo
 ```
 
@@ -144,7 +144,7 @@ Runtime pronto em C:\Users\voce\.jobfinder\runtime
 
 # Se fechou a janela no X (app em background) — em qualquer terminal:
 node scripts/cli.mjs kill
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.25 kill
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.27 kill
 ```
 
 O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`), confere o dono da porta **e** varre a linha de comando de todo `node.exe` com caminho contendo `jobfinder` — eliminando inclusive órfãos de execuções anteriores (o worker que nasceu no cache do npx não aparece no lock nem na porta). Se nada estiver rodando, responde `O JobFinder já está parado.`
@@ -152,7 +152,7 @@ O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`), confere o don
 > **Dica (Windows/npx):** use sempre `--prefer-online`. Sem ele o npx pode
 > reaproveitar um bucket de cache antigo (com uma versão defasada do CLI) em
 > vez de baixar a versão pedida. Instalação global
-> (`npm install -g @danhachuel/jobfinder@0.1.25`) não tem esse problema.
+> (`npm install -g @danhachuel/jobfinder@0.1.27`) não tem esse problema.
 
 ### 3. Script nativo do Windows — `scripts\start-windows.ps1`
 
@@ -234,6 +234,7 @@ node scripts/manual-tests/fase3-seed-env.mjs           # segurança: seed por en
 node scripts/manual-tests/fase4-npx-start.mjs          # npx/cwd estranho: versão correta, processo vivo, HTTP 200
 node scripts/manual-tests/fase5-foreground-kill.mjs    # foreground, kill, zumbi do X
 node scripts/manual-tests/fase6-runtime.mjs            # runtime permanente: lock, worker, kill
+node scripts/manual-tests/fase7-portals.mjs            # Portal Connector Engine: catálogo, busca, dry-run, fila
 node scripts/manual-tests/startup-keepalive.mjs        # runtime: boot, unhandledRejection, EPIPE, sinais
 node --test tests/*.js                                # contratos/concorrência/UI (stubs por enquanto)
 ```

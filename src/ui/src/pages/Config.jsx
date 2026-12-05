@@ -26,7 +26,6 @@ import { Spinner, Modal } from '../components/Widgets.jsx';
 import { useWorkerStatus, setWorkerRunning, tickWorker, relativeTime } from '../lib/useWorkerStatus.js';
 
 const PROVIDERS = [
-  ['ollama', 'Ollama (local, sem chave)'],
   ['openai', 'OpenAI'],
   ['deepseek', 'DeepSeek'],
   ['anthropic', 'Anthropic'],
@@ -362,7 +361,7 @@ export default function ConfigPage() {
             <input id="baseUrl" className="input" value={config.llm.baseUrl} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, baseUrl: event.target.value } })} />
           </div>
           <div className="md:col-span-2">
-            <label className="label" htmlFor="apiKey">API Key (vazio = usar Ollama local sem chave)</label>
+            <label className="label" htmlFor="apiKey">API Key (configurada em Configurações — usada pelo LLM escolhido)</label>
             <input id="apiKey" type="password" className="input" placeholder={config.llm.apiKey === '***' ? '•••• (já configurada — digite uma nova para trocar)' : ''} value={config.llm.apiKey === '***' ? '' : config.llm.apiKey} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, apiKey: event.target.value } })} />
           </div>
           <div>

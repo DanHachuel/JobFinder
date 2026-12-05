@@ -47,11 +47,11 @@ export function scoreJob(job, resume) {
   };
 }
 
-/** Persist a search result as saved/discarded. */
+/** Persist a search result as saved/discarded/queued (queued = fila do worker). */
 export async function saveJob(ctx, job, status) {
   const { store, logger } = ctx;
-  if (!['saved', 'discarded'].includes(status)) {
-    throw new HttpError(400, 'bad_request', 'status must be "saved" or "discarded"');
+  if (!['saved', 'discarded', 'queued'].includes(status)) {
+    throw new HttpError(400, 'bad_request', 'status must be "saved", "discarded" or "queued"');
   }
   const existing = store.list('jobs.json').find((j) => j.jobId === job.jobId);
   if (existing) {
@@ -68,6 +68,8 @@ export async function saveJob(ctx, job, status) {
       url: job.url,
       description: job.description,
       easyApply: job.easyApply ?? null,
+      // Origem da vaga: portal externo (Fluxo B) ou LinkedIn (Fluxo A).
+      portal: job.portal ?? null,
       status,
       matchScore: job.matchScore ?? 0,
       skillGaps: job.skillGaps ?? [],
@@ -84,7 +86,7 @@ export async function saveJob(ctx, job, status) {
 /** Change the status of a stored job. */
 export async function setJobStatus(ctx, id, status) {
   const { store, logger } = ctx;
-  const allowed = ['new', 'saved', 'discarded', 'applied'];
+  const allowed = ['new', 'saved', 'discarded', 'queued', 'applied'];
   if (!allowed.includes(status)) {
     throw new HttpError(400, 'bad_request', `status must be one of ${allowed.join(', ')}`);
   }

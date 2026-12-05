@@ -17,6 +17,40 @@ export function readLiveConfig(store, fallback = {}) {
   return store.read('config.json', fallback);
 }
 
+/** Provedores LLM suportados (a CLI/UI só oferecem estes). */
+const SUPPORTED_PROVIDERS = ['openai', 'anthropic', 'deepseek'];
+
+/** Defaults aplicados ao migrar um provedor extinto (ex.: ollama). */
+const LEGACY_PROVIDER_DEFAULTS = {
+  ollama: { provider: 'openai', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1' },
+};
+
+/**
+ * Migração de provedor LLM extinto (a "ollama" foi removida do produto:
+ * o LLM agora é sempre via API — OpenAI, DeepSeek ou Anthropic, com a chave
+ * configurada na tela). Sem isso um config.json antigo ficaria com um
+ * provedor inválido e nenhuma chamada de LLM funcionaria.
+ *
+ * Idempotente; só escreve quando há algo a migrar.
+ * @returns the (possibly migrated) config object
+ */
+export function migrateLegacyProvider(store, fallback = {}) {
+  const current = store.read('config.json', fallback) ?? {};
+  const provider = current?.llm?.provider;
+  if (!provider || SUPPORTED_PROVIDERS.includes(provider)) return current;
+  const preset = LEGACY_PROVIDER_DEFAULTS[provider] ?? LEGACY_PROVIDER_DEFAULTS.ollama;
+  const next = {
+    ...current,
+    llm: {
+      ...preset,
+      ...(current.llm ?? {}),
+      provider: preset.provider,
+    },
+  };
+  store.write('config.json', next);
+  return next;
+}
+
 /**
  * Merge the persisted config into the live context object in place.
  *
@@ -29,7 +63,11 @@ export function readLiveConfig(store, fallback = {}) {
  */
 export function syncLiveConfig(store, liveConfig) {
   store.invalidate('config.json');
-  const latest = readLiveConfig(store, {});
+  let latest = readLiveConfig(store, {});
+  const provider = latest?.llm?.provider;
+  if (provider && !SUPPORTED_PROVIDERS.includes(provider)) {
+    latest = migrateLegacyProvider(store, {});
+  }
   if (liveConfig && typeof liveConfig === 'object') {
     Object.assign(liveConfig, latest);
   }

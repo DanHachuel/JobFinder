@@ -38,10 +38,10 @@ export const DEFAULT_CONFIG = {
   host: '127.0.0.1',
   dryRun: true,
   llm: {
-    provider: 'ollama',
-    model: 'llama3.1',
+    provider: 'openai',
+    model: 'gpt-4o-mini',
     temperature: 0.7,
-    baseUrl: 'http://localhost:11434/v1',
+    baseUrl: 'https://api.openai.com/v1',
     apiKey: '',
     maxTokens: 1024,
   },

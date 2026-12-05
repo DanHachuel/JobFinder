@@ -3,8 +3,9 @@
  *
  * Local-first scoring (TF-IDF + cosine), ported from
  * Parthshewale18/AI-Resume-Job-Matcher (TF-IDF/Transformer) — chosen over
- * a transformer to keep everything offline and dependency-free; Ollama /
- * OpenAI / Anthropic remain available in config for other features.
+ * a transformer to keep the match local, instant and dependency-free;
+ * OpenAI / DeepSeek / Anthropic remain available in config for the
+ * generative features (posts, respostas de formulário).
  *
  * The raw cosine similarity of two short documents is harshly low, so the
  * final score applies a concave calibration (sqrt) that keeps 0 and 1

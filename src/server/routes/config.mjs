@@ -55,7 +55,7 @@ export function configRoutes({ store, logger, rateLimiter, config }) {
         }
       }
       if (patch.llm && patch.llm.provider) {
-        const allowed = ['openai', 'anthropic', 'deepseek', 'ollama'];
+        const allowed = ['openai', 'anthropic', 'deepseek'];
         if (!allowed.includes(patch.llm.provider)) {
           throw badRequest(`llm.provider must be one of ${allowed.join(', ')}`);
         }

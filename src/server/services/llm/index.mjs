@@ -1,10 +1,10 @@
 /**
  * JobFinder — LLM service.
  *
- * Providers (config.llm.provider):
+ * Providers (config.llm.provider) — todos via API, com chave configurada
+ * na tela de Configurações (lida do config.json local):
  *   openai    — OpenAI-compatible chat completions (api.openai.com/v1)
  *   deepseek  — OpenAI-compatible (api.deepseek.com/v1)
- *   ollama    — LOCAL, OpenAI-compatible (localhost:11434/v1), no key
  *   anthropic — Anthropic Messages API (native format)
  *
  * Uses the global fetch (Node >= 18). API keys live only in the local
@@ -15,22 +15,24 @@ import { badGateway, serviceUnavailable } from '../../middleware/errors.mjs';
 export const PROVIDER_DEFAULTS = {
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.1' },
   anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' },
 };
+
+/** Provedor padrão (SaaS: LLM por API — a chave vem de Configurações). */
+export const DEFAULT_PROVIDER = 'openai';
 
 /** True when the provider has what it needs to run. */
 export function isProviderConfigured(config) {
   const llm = config?.llm ?? {};
-  const provider = llm.provider ?? 'ollama';
-  if (provider === 'ollama') return true; // local, no key
+  const provider = llm.provider ?? DEFAULT_PROVIDER;
+  if (!PROVIDER_DEFAULTS[provider]) return false;
   return Boolean(llm.apiKey);
 }
 
 /** Normalize provider settings with defaults. */
 function resolveSettings(llm = {}) {
-  const provider = llm.provider ?? 'ollama';
-  const defaults = PROVIDER_DEFAULTS[provider] ?? PROVIDER_DEFAULTS.ollama;
+  const provider = PROVIDER_DEFAULTS[llm.provider] ? llm.provider : DEFAULT_PROVIDER;
+  const defaults = PROVIDER_DEFAULTS[provider];
   return {
     provider,
     baseUrl: (llm.baseUrl || defaults.baseUrl).replace(/\/$/, ''),
@@ -50,7 +52,7 @@ function resolveSettings(llm = {}) {
 export async function chat(config, { system, prompt }) {
   if (!isProviderConfigured(config)) {
     throw serviceUnavailable(
-      `Provedor LLM "${config?.llm?.provider}" sem API key. Configure em Config ($.llm.apiKey) ou use "ollama" (local, sem chave).`
+      `Provedor LLM "${config?.llm?.provider ?? DEFAULT_PROVIDER}" sem API key. Configure a chave em Config ($.llm.apiKey).`
     );
   }
   const settings = resolveSettings(config.llm);
@@ -71,10 +73,7 @@ async function guardedFetch(url, options, settings) {
   try {
     return await fetch(url, options);
   } catch (err) {
-    const hint =
-      settings.provider === 'ollama'
-        ? 'Ollama nao respondeu. Inicie com "ollama serve" (ou troque o provedor em Config).'
-        : `Nao foi possivel conectar ao provedor ${settings.provider} em ${settings.baseUrl}. Verifique a URL e a rede.`;
+    const hint = `Nao foi possivel conectar ao provedor ${settings.provider} em ${settings.baseUrl}. Verifique a chave, a URL e a rede em Configurações.`;
     throw badGateway(`LLM ${settings.provider} indisponivel`, { message: err.message, hint });
   }
 }

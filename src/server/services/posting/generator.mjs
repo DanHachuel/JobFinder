@@ -44,7 +44,7 @@ export function sanitizePostText(raw, limit = LINKEDIN_POST_LIMIT) {
 export async function generatePost({ config, topic, instructions }) {
   if (!isProviderConfigured(config)) {
     const err = new Error(
-      `Provedor LLM "${config?.llm?.provider}" nao configurado. Ajuste em Config > LLM (ou use "ollama" local).`
+      `Provedor LLM "${config?.llm?.provider}" nao configurado. Ajuste a API key em Config > LLM.`
     );
     err.status = 503;
     err.code = 'service_unavailable';

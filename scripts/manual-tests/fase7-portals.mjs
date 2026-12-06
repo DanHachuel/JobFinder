@@ -186,6 +186,14 @@ try {
     check('DE: título vira "Portais de Alemanha"', /Portais de Alemanha/i.test(deText));
     check('DE: Stepstone/XING/Infojobs aparecem', /Stepstone/.test(deText) && /XING/.test(deText) && /Infojobs/.test(deText));
     check('DE: Catho (Brasil) e Eluta (Canadá) NÃO aparecem', !/Catho/.test(deText) && !/Eluta/.test(deText));
+
+    await uiPage.locator('#portalCountry').selectOption('GLOBAL');
+    await wait(1200);
+    const globalText = await uiPage.locator('body').innerText();
+    check('Global: título vira "Portais de Global"', /Portais de Global/i.test(globalText));
+    check('Global: grandes portais globais listados', /Glassdoor/.test(globalText) && /Monster/.test(globalText) && /Wellfound/.test(globalText) && /Hired/.test(globalText) && /Dice/.test(globalText) && /Himalayas/.test(globalText) && /RemoteOK/.test(globalText));
+    check('Global: ATSs listados (Greenhouse/Lever/Ashby/Workday/Workable/SmartRecruiters)', /Greenhouse/.test(globalText) && /Lever/.test(globalText) && /Ashby/.test(globalText) && /Workday/.test(globalText) && /Workable/.test(globalText) && /SmartRecruiters/.test(globalText));
+    check('Global: portais específicos de país (Stepstone/Catho/Eluta) NÃO aparecem', !/Stepstone/.test(globalText) && !/Catho/.test(globalText) && !/Eluta/.test(globalText));
   } catch (err) {
     failed += 1;
     console.log(`  FAIL exceção na UI: ${err.message}`);

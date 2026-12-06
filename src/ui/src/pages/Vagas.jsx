@@ -19,8 +19,14 @@ import { formatPercent, scoreBarColor, scoreTone } from '../lib/format.js';
 
 const IA_THRESHOLD = 70;
 
-/** Países oferecidos na busca de portais (o mesmo filtro vale para a lista). */
+/**
+ * Países oferecidos na busca de portais (o mesmo filtro vale para a lista).
+ * 'GLOBAL' não é país: lista apenas os portais globais ('*') — LinkedIn,
+ * Indeed, Glassdoor, Monster, Wellfound, Hired, Dice, Himalayas, RemoteOK
+ * e os ATSs (Greenhouse, Lever, Ashby, Workday...).
+ */
 const COUNTRY_OPTIONS = [
+  { value: 'GLOBAL', label: 'Global' },
   { value: 'BR', label: 'Brasil' },
   { value: 'US', label: 'Estados Unidos' },
   { value: 'CA', label: 'Canadá' },

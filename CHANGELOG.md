@@ -6,6 +6,21 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.37] - 2026-12-05
+
+**Feat(Portals): Expansão do Registry com ATSs (Greenhouse, Lever, Workday) e portais globais (Glassdoor, Wellfound, Himalayas).**
+
+### Added
+
+- **ATSs no catálogo de portais** (`PortalsRegistry.js`, stubs com TODO): **Greenhouse** (`boards.greenhouse.io`), **Lever** (`jobs.lever.co`), **Ashby** (`jobs.ashbyhq.com`), **Workday** (`myworkdayjobs.com`), **Workable** e **SmartRecruiters** — onde a maioria das empresas de tecnologia e grandes corporações publica suas vagas. Todos globais (`countries: ['*']`), integrados ao catálogo exibido em Vagas e ao filtro por país.
+- **Grandes portais globais**: **Hired** (tech), **Himalayas** (remoto) e **RemoteOK** (remoto). Com eles, o filtro "Global" cobre LinkedIn, Indeed, Glassdoor, Monster, Wellfound, Hired, Dice, Himalayas, RemoteOK e os ATSs.
+- **Opção "Global" no dropdown de país da tela de Vagas**: lista apenas os portais globais; num país específico (ex.: Alemanha) a lista segue somando os portais locais (Stepstone, XING...) aos globais — sem porta do Canadá numa busca da Alemanha.
+- **Contratos de teste**: `test_portals.js` exige os 9 novos portais mapeados (globais/ATSs com `countries: ['*']` e `status: 'stub'`); `fase7-portais.mjs` valida o filtro na UI real (ATSs e portais globais aparecem com "Global"; Stepstone/Catho/Eluta desaparecem).
+
+### Changed
+
+- **Dice** deixa de ser restrito aos EUA (portal global de tecnologia); **Glassdoor** (antes Holanda) e **Monster** (antes Alemanha) passam a cobrir todos os países — região `global`, `countries: ['*']`.
+
 ## [0.1.36] - 2026-12-05
 
 **Refactor(Critical): Extinção total do modo dry-run. O sistema executa ações reais ou retorna erro explícito.**

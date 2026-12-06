@@ -39,6 +39,9 @@ const PORTAIS_MD_NAMES = [
   'drushim', 'secrettelaviv', 'hire-me-il', 'builtin-israel', 'trueup-il', 'goozali',
   'dice', 'jobs-ch', 'empleate', 'work-in-finland', 'jobly-fi', 'workinlithuania', 'cvbankas', 'work-in-denmark',
   'gupy', 'catho', 'nerdin', 'seek', 'techforce-au',
+  // ATSs (Applicant Tracking Systems) e grandes portais globais
+  'greenhouse', 'lever', 'ashby', 'workday', 'workable', 'smartrecruiters',
+  'hired', 'himalayas', 'remoteok',
 ];
 
 test('catálogo: todos os portais do PORTAIS.md estão mapeados', () => {
@@ -61,6 +64,19 @@ test('catálogo: apenas Indeed e Gupy implementados (POC; LinkedIn é Fluxo A, f
       if (portal.id === 'linkedin') continue;
       assert.equal(portal.status, 'stub', `${portal.id} deveria ser stub`);
     }
+  }
+});
+
+test('catálogo: ATSs e portais globais cobrem todos os países (countries "*", stub)', () => {
+  for (const id of [
+    'greenhouse', 'lever', 'ashby', 'workday', 'workable', 'smartrecruiters',
+    'hired', 'himalayas', 'remoteok', 'glassdoor', 'monster', 'dice', 'wellfound',
+  ]) {
+    const portal = PORTALS_BY_ID[id];
+    assert.ok(portal, `portal ausente no registro: ${id}`);
+    assert.equal(portal.region, 'global', `${id} deveria ser global`);
+    assert.ok(portal.countries.includes('*'), `${id} deveria cobrir todos os países`);
+    assert.equal(portal.status, 'stub', `${id} deveria ser stub`);
   }
 });
 

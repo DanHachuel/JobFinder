@@ -52,6 +52,22 @@ export function migrateLegacyProvider(store, fallback = {}) {
 }
 
 /**
+ * Migração da chave `dryRun` (modo de simulação, extinto na 0.1.36): um
+ * config.json escrito por versão anterior ainda carrega a chave. Ela é
+ * removida na leitura para que nenhum dado antigo reacenda o modo extinto.
+ *
+ * Idempotente; só escreve quando há algo a remover.
+ * @returns the (possibly migrated) config object
+ */
+export function stripLegacyDryRun(store, fallback = {}) {
+  const current = store.read('config.json', fallback) ?? {};
+  if (!('dryRun' in current)) return current;
+  const { dryRun: _removed, ...next } = current;
+  store.write('config.json', next);
+  return next;
+}
+
+/**
  * Merge the persisted config into the live context object in place.
  *
  * The cache is invalidated first: in the worker process the API is an
@@ -59,9 +75,9 @@ export function migrateLegacyProvider(store, fallback = {}) {
  * cached read would keep the worker on a stale value until a restart. This
  * is the documented "external writer" case of atomic-write-guard.
  *
- * A chave extinta `dryRun` (modo de simulação, removido na 0.1.33) é
- * e NUNCA é removida daqui — o valor é lido dinamicamente por serviços,
- * worker e UI (0.1.33).
+ * A chave extinta `dryRun` (modo de simulação, removido na 0.1.36) é
+ * removida do config.json na leitura (stripLegacyDryRun), para que dados
+ * de versões anteriores não carreguem o modo extinto.
  *
  * @returns the fresh config object
  */
@@ -71,6 +87,9 @@ export function syncLiveConfig(store, liveConfig) {
   const provider = latest?.llm?.provider;
   if (provider && !SUPPORTED_PROVIDERS.includes(provider)) {
     latest = migrateLegacyProvider(store, {});
+  }
+  if ('dryRun' in latest) {
+    latest = stripLegacyDryRun(store, {});
   }
   if (liveConfig && typeof liveConfig === 'object') {
     Object.assign(liveConfig, latest);

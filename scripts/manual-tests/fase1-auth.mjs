@@ -179,12 +179,12 @@ try {
   const postId = created.json?.post?.id;
   const publish = await call('POST', `/posts/${postId}/publish`, { body: {} });
   check('publicar sem canal -> erro explícito (>= 400)', publish.status >= 400, `status ${publish.status} ${publish.json?.error?.message ?? ''}`);
-  check('mensagem de erro é sobre conectar um canal', /canal/i.test(publish.json?.error?.message ?? ''), publish.json?.error?.message ?? '');
+  check('mensagem de erro é sobre conectar um canal', /conta|canal/i.test(publish.json?.error?.message ?? ''), publish.json?.error?.message ?? '');
 
   const postsFile = JSON.parse(fs.readFileSync(path.join(HOME, 'posts.json'), 'utf8'));
   const record = postsFile.find((p) => p.id === postId);
   check('post não fica "published" sem canal', record?.status !== 'published', `status=${record?.status}`);
-  check('post falhou com o motivo registrado', record?.status === 'failed' && /canal/i.test(record?.error ?? ''), `${record?.status} · ${record?.error ?? ''}`);
+  check('post falhou com o motivo registrado', record?.status === 'failed' && /conta|canal/i.test(record?.error ?? ''), `${record?.status} · ${record?.error ?? ''}`);
   check('registro do post não tem marcador de ensaio', record?.[LEGACY_MARK] !== true);
 
   console.log('\n== 5. Troca de senha ==');

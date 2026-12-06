@@ -135,15 +135,12 @@ export async function applyToPortal(ctx, input) {
   }
 
   const resume = store.read('resume.json', null);
-  // Modo: body (UI) > config.json (toggle Real Mode) > dry-run por padrão.
-  const dryRun = input?.dryRun ?? ctx.config?.dryRun ?? true;
   const report = await scraper.autoApply({
     ...ctx,
     ctx,
     jobUrl: job.url,
     job,
     resume,
-    dryRun,
     answers: input?.answers ?? {},
     // Perguntas abertas recebem resposta do LLM configurado (sem provider fixo).
     answerFor: async (field) => answerOpenQuestion(ctx.config, { question: field, job, resume }),

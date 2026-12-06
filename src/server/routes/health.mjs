@@ -18,8 +18,7 @@ export function healthRoutes({ dataDir, logger, config }) {
         ok: true,
         version: req.app.locals.version,
         dataDir,
-        // dryRun: espelho do config.json (toggle Simulação/Modo Real da UI).
-        dryRun: config?.dryRun !== false,
+        
         uiBuilt: fs.existsSync(`${UI_DIST}/index.html`),
         storageHealthy: isDataDirHealthy(dataDir),
         uptimeSeconds: Math.round(process.uptime()),

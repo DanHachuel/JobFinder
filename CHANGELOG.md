@@ -6,7 +6,24 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.35] — 2026-12-05
+## [0.1.36] - 2026-12-05
+
+**Refactor(Critical): Extinção total do modo dry-run. O sistema executa ações reais ou retorna erro explícito.**
+
+### Removed
+
+- **Modo de simulação extinto em todo o produto**: o cliente `DryRunLinkedInClient` (`services/linkedin/dryRun.mjs`) foi deletado e a fachada (`services/linkedin/index.mjs`) não devolve mais resultados plausíveis — sem conta conectada ela retorna `mode: 'disconnected'` (`client: null`).
+- **Chave `dryRun` do `config.json`**: removida dos padrões (`storage/bootstrap.mjs`), da validação de `PUT /api/config` e das respostas de `/api/config`, `/api/linkedin/status`, `/api/health` e `/api/dashboard`. Configs antigos são migrados na leitura (`stripLegacyDryRun` em `storage/configSync.mjs`) — a chave desaparece do arquivo sem quebrar nada.
+- **Status `dry_run` de candidatura e campos `simulated`** (posts, convites, DMs, busca): não existem mais. Sempre existiram apenas para marcar resultado de mentira.
+- **Parâmetros/bandeiras**: `dryRun` nos corpos de `POST /api/applications`, `/api/jobs/portals/apply`, `/api/jobs/linkedin/apply` e na fila do worker; nenhum serviço decide mais "simular ou não".
+
+### Changed
+
+- **Ações sem conta conectada falham de forma explícita**: `requireLiveLinkedInClient` responde **HTTP 503 `channel_required`** com *"Conecte sua conta no LinkedIn para que a automação possa agir."* — usado por busca de pessoas, convites, DMs, publicações, busca de vagas e candidaturas. Nada é gravado em `connections.json`/`applications.json`/`posts.json` nessas tentativas.
+- **Candidatura real com verificação** (`BasePortalScraper.autoApply`, `easyApply`): preenche, clica em enviar, confirma o resultado na página e só então marca `submitted`; sem confirmação o status é `failed`/`needs_intervention` com print de evidência. A quota diária passa a valer sempre.
+- **Suítes manuais reescritas** para o contrato real: `fase1-auth.mjs`, `fase1-services.mjs` (503 sem canal + nada persistido), `fase7-portais`, `fase8-limite-diario`, `fase2-worker` e `fase1-ui-e2e` (verifica que a UI não oferece modo de simulação).
+
+## [0.1.35] - 2026-12-05
 
 **Fix(Critical): Remoção do bloqueio de dry-run e implementação de cliques reais no Playwright (Indeed/Gupy/LinkedIn).**
 

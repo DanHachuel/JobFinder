@@ -166,8 +166,7 @@ export class BasePortalScraper {
     // Não existe modo de simulação — falha vira failed/needs_intervention.
     // Começa em 'failed': o status só vira 'submitted' depois do envio
     // confirmado — nunca existe sucesso "por acaso".
-    const dryRun = options.dryRun ?? true;
-    const report = { status: 'failed', screenshot: null, notes: '', steps: [], submitted: false, dryRun };
+    const report = { status: 'failed', screenshot: null, notes: '', steps: [], submitted: false };
     let session = null;
     try {
       session = await this.launch({ cookies: options.cookies });
@@ -186,13 +185,6 @@ export class BasePortalScraper {
       await this.fillForm(session.page, form, options);
       report.steps.push('form filled');
       await this.screenshot(session.page, options.ctx, report, `${this.id}-filled`);
-
-      if (dryRun) {
-        // REGRA DE OURO: simulação preenche, printa e NÃO envia.
-        report.status = 'dry_run';
-        report.notes = 'Dry-run: formulário preenchido e printed; nada foi enviado.';
-        return report;
-      }
 
       const submit = await this.locateSubmit(session.page);
       if (!submit) {

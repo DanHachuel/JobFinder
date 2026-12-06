@@ -75,7 +75,7 @@ export function dashboardRoutes(ctx) {
           quota: applicationsQuota(store, config),
         },
         logs: logger.tail(10),
-        dryRun: config.dryRun !== false,
+        
       });
     })
   );

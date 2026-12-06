@@ -46,10 +46,6 @@ export function configRoutes({ store, logger, rateLimiter, config }) {
       if (patch.port !== undefined && (!Number.isInteger(patch.port) || patch.port < 1 || patch.port > 65535)) {
         throw badRequest('port must be an integer between 1 and 65535');
       }
-      // Toggle Simulação/Modo Real: só booleano é aceito.
-      if (patch.dryRun !== undefined && typeof patch.dryRun !== 'boolean') {
-        throw badRequest('dryRun must be a boolean');
-      }
       if (patch.limits) {
         for (const key of ['invitationsPerWeek', 'dmsPerDay', 'applicationsPerDay', 'dmIntervalMinutes']) {
           const value = patch.limits[key];

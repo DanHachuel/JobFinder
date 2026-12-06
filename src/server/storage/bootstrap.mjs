@@ -36,8 +36,7 @@ export const DEFAULT_CONFIG = {
   schemaVersion: 1,
   port: 4040,
   host: '127.0.0.1',
-  // Dry-run é o DEFAULT seguro; o toggle em Configurações desliga.
-  dryRun: true,
+  // Sem modo de simulação desde a 0.1.36: toda ação é real.
   llm: {
     provider: 'openai',
     model: 'gpt-4o-mini',

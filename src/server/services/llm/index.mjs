@@ -52,7 +52,7 @@ function resolveSettings(llm = {}) {
 export async function chat(config, { system, prompt }) {
   if (!isProviderConfigured(config)) {
     throw serviceUnavailable(
-      `Provedor LLM "${config?.llm?.provider ?? DEFAULT_PROVIDER}" sem API key. Configure a chave em Config ($.llm.apiKey).`
+      `Provedor LLM "${config?.llm?.provider ?? DEFAULT_PROVIDER}" sem API key configurada. Informe a chave do provedor em Configurações para usar a geração por IA.`
     );
   }
   const settings = resolveSettings(config.llm);

@@ -7,6 +7,7 @@
  * draft, which the UI always shows for approval before publishing.
  */
 import { chat, isProviderConfigured } from '../llm/index.mjs';
+import { HttpError } from '../../middleware/errors.mjs';
 
 export const LINKEDIN_POST_LIMIT = 3000;
 
@@ -43,12 +44,13 @@ export function sanitizePostText(raw, limit = LINKEDIN_POST_LIMIT) {
  */
 export async function generatePost({ config, topic, instructions }) {
   if (!isProviderConfigured(config)) {
-    const err = new Error(
-      `Provedor LLM "${config?.llm?.provider}" nao configurado. Ajuste a API key em Config > LLM.`
+    // HttpError (expose: true): a mensagem chega ao usuário em vez do
+    // "Internal server error" genérico do handler central.
+    throw new HttpError(
+      503,
+      'service_unavailable',
+      `Provedor LLM "${config?.llm?.provider}" sem API key configurada. Informe a chave do provedor em Configurações para gerar posts com IA.`
     );
-    err.status = 503;
-    err.code = 'service_unavailable';
-    throw err;
   }
   const prompt = buildPrompt({ topic, instructions });
   const result = await chat(config, { system: SYSTEM_PROMPT, prompt });

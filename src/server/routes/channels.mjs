@@ -61,9 +61,7 @@ export function channelsRoutes({ store, logger, config, rateLimiter }) {
         connected: Boolean(channel),
         channel: redactChannel(channel),
         profile,
-        // dryRun: espelho do config.json (toggle Simulação/Modo Real).
-        dryRun: config.dryRun !== false,
-        dryRunReason: mode === 'dry-run' ? (config.dryRun !== false && channel ? 'global-dry-run' : 'no-channel') : null,
+        connected: Boolean(channel),
         officialApiUrl: 'https://www.linkedin.com/help/linkedin/answer/a526048/acesso-as-apis-do-linkedin?lang=pt',
       });
     })

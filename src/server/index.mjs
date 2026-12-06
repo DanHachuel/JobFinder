@@ -8,7 +8,7 @@
  *   JOBFINDER_DATA_DIR   data directory (default ~/.jobfinder)
  *   JOBFINDER_PORT       port (default 4040, or config.json "port")
  *   JOBFINDER_HOST       bind address (default 127.0.0.1, or config.json "host")
- *   JOBFINDER_DRY_RUN=1  (removido na 0.1.33 — não existe mais modo de simulação)
+ 
  */
 import fs from 'node:fs';
 import path from 'node:path';

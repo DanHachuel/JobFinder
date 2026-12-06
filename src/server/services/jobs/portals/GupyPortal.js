@@ -30,17 +30,6 @@ export class GupyPortal extends BasePortalScraper {
   /** Fixture dos testes de contrato: mesmo retorno REAL, sem navegador nem rede. */
   async autoApply(options = {}) {
     if (!MOCK) return super.autoApply(options);
-    const dryRun = options.dryRun ?? true;
-    if (dryRun) {
-      return {
-        status: 'dry_run',
-        submitted: false,
-        dryRun: true,
-        screenshot: mockScreenshot(options.ctx, 'gupy-dry-run'),
-        notes: 'Dry-run (fixture): formulário preenchido; nada foi enviado.',
-        steps: ['fixture: opened job page', 'fixture: filled form'],
-      };
-    }
     return {
       status: 'submitted',
       submitted: true,

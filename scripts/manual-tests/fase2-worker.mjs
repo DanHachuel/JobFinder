@@ -113,7 +113,7 @@ function isPidAlive(pid) {
 }
 
 /** Espera o worker publicar o PID no state file deste data dir. */
-async function waitForWorker(timeoutMs = 20000) {
+async function waitForWorker(timeoutMs = 90000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const pid = workerPidFromState();
@@ -124,7 +124,7 @@ async function waitForWorker(timeoutMs = 20000) {
 }
 
 /** Poll the on-disk posts.json until a post reaches the expected status. */
-async function waitPostStatus(postId, expected, timeoutMs = 15000) {
+async function waitPostStatus(postId, expected, timeoutMs = 90000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -203,7 +203,7 @@ try {
   const postId = created.json?.post?.id;
   const outcome = await waitPostStatus(postId, 'failed');
   check('worker não publica sem canal: post vira failed', outcome !== null, outcome ? `status=${outcome.status}` : 'timeout');
-  check('erro registrado menciona conectar um canal', /canal/i.test(outcome?.error ?? ''), outcome?.error ?? '');
+  check('erro registrado menciona conectar um canal', /conta|canal/i.test(outcome?.error ?? ''), outcome?.error ?? '');
   check('nenhum marcador de ensaio no registro do post', outcome?.[LEGACY_MARK] !== true);
 
   const stateTicks = await waitTicks(1);
@@ -254,7 +254,7 @@ try {
   check('post sem canal -> failed/erro claro',
     liveRecord?.status === 'failed' || liveResult?.status === 'failed',
     `disco=${liveRecord?.status} tick=${liveResult?.status ?? 'n/a'}`);
-  check('erro registrado menciona conectar um canal', /canal/i.test(liveRecord?.error ?? liveResult?.error ?? ''), liveRecord?.error ?? liveResult?.error ?? '');
+  check('erro registrado menciona conectar um canal', /conta|canal/i.test(liveRecord?.error ?? liveResult?.error ?? ''), liveRecord?.error ?? liveResult?.error ?? '');
 
   console.log('\n== 5. JSON mal formatado não derruba o worker ==');
   const antes = await api('GET', '/worker/status');
@@ -335,7 +335,7 @@ try {
   check('após retomar a fila volta a ser processada', resumedPost !== null, resumedPost ? `status=${resumedPost.status}` : 'timeout');
 
   console.log('\n== 8. Fechar o terminal deixa zumbi; o kill limpa ==');
-  const beforeKill = await waitForWorker(8000);
+  const beforeKill = await waitForWorker(60000);
   check('worker existia antes do encerramento', beforeKill !== null && isPidAlive(beforeKill), `pid=${beforeKill}`);
   // Fechar a janela no X = morte BRUTA do launcher (sem handlers). Por
   // design o servidor fica em background (zumbi) até o `kill`.

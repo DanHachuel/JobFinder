@@ -7,7 +7,7 @@
  * the active LinkedIn channel (real actions only since 0.1.33).
  */
 import { sanitizePostText, LINKEDIN_POST_LIMIT } from './generator.mjs';
-import { clientForAction } from '../linkedin/index.mjs';
+import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
 
 /** Validate a draft before publishing. Throws HttpError on problems. */
 export function assertPublishable(post) {
@@ -56,8 +56,8 @@ export async function publishPost(ctx, postId) {
   try {
     // Ação REAL: canal do LinkedIn obrigatório (nada é simulado desde 0.1.33).
     // Ação REAL: canal do LinkedIn obrigatório (nada é simulado desde 0.1.33).
-    // DOIS MODOS: dry-run ATIVO publica simulado; dry-run OFF exige canal.
-    const live = clientForAction({ store, logger, config, rateLimiter });
+    // Ação REAL: canal do LinkedIn obrigatório (nada é simulado desde 0.1.36).
+    const live = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
     mode = live.mode;
     const result = await live.client.createPost({ text });
     const updated = await store.patch('posts.json', postId, {

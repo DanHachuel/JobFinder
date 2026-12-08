@@ -75,6 +75,7 @@ const server = spawn(process.execPath, ['src/server/index.mjs'], {
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverOut = '';
+let llmServer = null;
 server.stdout.on('data', (d) => { serverOut += d; });
 server.stderr.on('data', (d) => { serverOut += d; });
 
@@ -113,6 +114,41 @@ try {
   check('stubs não são selecionáveis na UI', list.filter((p) => p.id !== 'linkedin' && p.status === 'stub').every((p) => p.status !== 'implemented'));
   check('quota diária exposta (limite configurável)', catalog.json?.quota?.limit === 20, JSON.stringify(catalog.json?.quota));
 
+  // ---- 1b. Match via API de IA: currículo + endpoint OpenAI local --------
+  console.log('\n== 1b. Match: currículo salvo e API de IA (endpoint local) ==');
+  const MATCH_REPLY = JSON.stringify({
+    score: 87,
+    missingSkills: ['kubernetes'],
+    matchedSkills: ['node', 'react', 'typescript'],
+    matchSummary: 'Boa aderência: faltam Kubernetes e orquestração.',
+  });
+  const llmRequests = [];
+  llmServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      llmRequests.push(JSON.parse(body || '{}'));
+      // Match (CURRÍCULO no prompt) devolve o JSON; pergunta aberta devolve texto.
+      const isMatch = /CURRÍCULO/.test(JSON.stringify(llmRequests[llmRequests.length - 1]?.messages ?? []));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(isMatch
+        ? JSON.stringify({ choices: [{ message: { content: MATCH_REPLY } }] })
+        : JSON.stringify({ choices: [{ message: { content: 'Tenho 5 anos de experiência com Node.js e APIs REST.' } }] }));
+    });
+  });
+  await new Promise((r) => llmServer.listen(0, '127.0.0.1', r));
+  const llmBase = `http://127.0.0.1:${llmServer.address().port}/v1`;
+
+  const resumeUpload = await fetch(`${APP}/api/resume?fileName=curriculo.txt`, {
+    method: 'POST',
+    headers: { ...(cookie ? { Cookie: cookie } : {}), 'Content-Type': 'text/plain' },
+    body: Buffer.from('Ana Teste — Dev Node.js com React e TypeScript. APIs REST e PostgreSQL. Inglês avançado.', 'utf8'),
+  });
+  check('currículo TXT aceito (upload intacto)', resumeUpload.status === 201, `HTTP ${resumeUpload.status}`);
+
+  const cfg = await api('PUT', '/config', { llm: { provider: 'openai', apiKey: 'test-key', baseUrl: llmBase, model: 'gpt-test' } });
+  check('config aceita endpoint OpenAI-compatible', cfg.status === 200, `HTTP ${cfg.status}`);
+
   console.log('\n== 2. Busca nos portais (mock determinístico) ==');
   const search = await api('POST', '/jobs/portals/search', {
     portals: ['indeed', 'gupy'],
@@ -123,7 +159,18 @@ try {
   check('busca multi-portal devolve vagas dos dois portais', (search.json?.jobs?.length ?? 0) >= 4, `${search.json?.jobs?.length} vagas`);
   check('vagas marcadas com o portal de origem', (search.json?.jobs ?? []).every((j) => j.portal === 'indeed' || j.portal === 'gupy'));
   check('fontes reportadas por portal', (search.json?.sources ?? []).length === 2);
-  check('match por IA quando há chave; local senão', (search.json?.jobs ?? []).every((j) => ['llm', 'local'].includes(j.source)));
+  check('match vem da API de IA: score, lacunas e resumo', (search.json?.jobs ?? []).length > 0 && (search.json?.jobs ?? []).every((j) => j.source === 'llm' && j.matchScore === 87 && Array.isArray(j.missingSkills) && typeof j.matchSummary === 'string' && j.matchSummary.length > 0), `score ${search.json?.jobs?.[0]?.matchScore}, lacunas ${JSON.stringify(search.json?.jobs?.[0]?.missingSkills)}`);
+  check('prompt do match levou currículo e vaga à API', llmRequests.length >= 4 && llmRequests.every((r) => JSON.stringify(r.messages).includes('CURRÍCULO') && JSON.stringify(r.messages).includes('VAGA')), `${llmRequests.length} chamadas`);
+  check('lacunas e resumo persistidos ao salvar a vaga', (await api('POST', '/jobs', { job: search.json?.jobs?.[0], status: 'saved' })).status === 201, 'vaga salva com o match da IA');
+
+  // ---- 2b. Match sem API key: erro claro (nada de score fabricado) -------
+  console.log('\n== 2b. Match sem API key ==');
+  await api('PUT', '/config', { llm: { apiKey: '' } });
+  const noKey = await api('POST', '/jobs/portals/search', { portals: ['indeed'], country: 'BR', query: 'desenvolvedor node' });
+  const noKeySource = (noKey.json?.sources ?? []).find((s) => s.error);
+  check('busca sem chave falha explícita por fonte (llm_key_required)', (noKey.json?.jobs ?? []).length === 0 && noKeySource?.code === 'llm_key_required', `HTTP ${noKey.status} ${JSON.stringify(noKeySource?.code)}`);
+  check('mensagem pede a API Key da OpenAI (nada de score fabricado)', /API Key da OpenAI/.test(noKeySource?.error ?? ''), noKeySource?.error);
+  await api('PUT', '/config', { llm: { provider: 'openai', apiKey: 'test-key', baseUrl: llmBase, model: 'gpt-test' } });
   check('resposta da busca não tem campo de ensaio', !hasLegacyKey(search.json), Object.keys(search.json ?? {}).join(','));
   check('nenhuma vaga vem marcada como ensaio', (search.json?.jobs ?? []).every((j) => j[LEGACY_MARK] !== true));
 
@@ -205,6 +252,7 @@ try {
   failed += 1;
   console.log(`  FAIL exceção no teste: ${err.message}\n${err.stack?.split('\n').slice(1, 4).join('\n')}`);
 } finally {
+  llmServer?.close();
   server.kill();
   fs.rmSync(HOME, { recursive: true, force: true });
 }

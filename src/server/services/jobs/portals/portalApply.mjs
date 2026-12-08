@@ -84,7 +84,9 @@ export async function searchPortals(ctx, filters = {}) {
       jobs.push(...result.jobs.map((job) => ({ ...job, portal: id, sourceName: portal.name })));
       sources.push({ id, name: portal.name, count: result.jobs.length, searchUrl: result.searchUrl ?? null, scrapingError: result.scrapingError ?? null });
     } catch (err) {
-      sources.push({ id, name: portal.name, count: 0, error: err?.message });
+      // Falha do portal (scraper ou match) é reportada por fonte — a busca
+      // segue nos demais. `code` permite à UI distinguir erro de config.
+      sources.push({ id, name: portal.name, count: 0, error: err?.message ?? String(err), code: err?.code ?? null });
     }
   }
   jobs.sort((a, b) => b.matchScore - a.matchScore);

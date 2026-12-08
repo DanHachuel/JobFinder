@@ -53,7 +53,13 @@ try {
   await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(OUT, '3-configuracoes.png'), fullPage: true });
 
-  await page.click('aside a[href="/vagas"]');
+  // O grupo "Vagas" do sidebar é colapsável: em /configuracoes ele vem
+  // fechado (o link só existe no DOM quando o grupo está aberto).
+  const vagasLink = page.locator('aside a[href="/vagas"]');
+  if (!(await vagasLink.isVisible().catch(() => false))) {
+    await page.click('aside button:has-text("Vagas")');
+  }
+  await vagasLink.click();
   await page.waitForURL('**/vagas', { timeout: 15000 });
   await page.waitForSelector('aside', { timeout: 15000 });
   await page.waitForTimeout(900);

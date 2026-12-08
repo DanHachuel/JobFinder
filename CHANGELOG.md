@@ -6,6 +6,26 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.38] - 2026-12-08
+
+**Feat(Jobs): Match via OpenAI, limpeza de testes obsoletos e finalização da UI de Vagas.**
+
+### Added
+
+- **Match de vagas 100% via API de IA (OpenAI)**: `matchJobWithLLM` (`services/jobs/portals/portalMatch.mjs`) envia à API configurada em Configurações um prompt com o **texto do currículo** e a **descrição da vaga**; a resposta preenche `matchScore` (0-100), `missingSkills` (lacunas), `matchedSkills` e `matchSummary` (parágrafo explicando o score). Vale para os dois fluxos: portais externos (Fluxo B) e LinkedIn (Fluxo A — `jobSearch.scoreJob` agora usa a mesma função).
+- **Contratos novos** (`tests/test_portals.js`, `fase7-portals.mjs`): endpoint OpenAI-compatible local prova que o prompt leva currículo + vaga, que a resposta define score/lacunas/resumo e que **sem API key a busca falha explícita** (`llm_key_required` — "Necessário configurar API Key da OpenAI"), sem score fabricado.
+- **UI de Vagas**: resultados e "Meus Matches" exibem score, **lacunas** e **resumo** da IA; falha do match aparece no toast da busca (campo `code` por fonte em `sources[]`).
+
+### Removed
+
+- **Fallback local de match (TF-IDF)**: `services/jobs/matcher.mjs` deletado — nenhuma heurística offline, nenhum score simulado. Sem currículo salvo a vaga recebe score 0 com o aviso "Envie seu currículo para ver o match." (sem chamar a API).
+- **Campo `simulated` do salvamento de vagas** (`jobs.json`) — resquício do modo extinto.
+- **`scripts/manual-tests/fase9-modo-real.mjs`** (testava o modo dry-run extinto) e **`scripts/.extinguish.mjs`** (script one-shot de migração da 0.1.36, sem referências no código).
+
+### Fixed
+
+- **`fase1-screens.mjs`**: o grupo "Vagas" do sidebar é colapsável — o teste agora expande o grupo antes de navegar (as 4 capturas voltaram a ser geradas).
+
 ## [0.1.37] - 2026-12-05
 
 **Feat(Portals): Expansão do Registry com ATSs (Greenhouse, Lever, Workday) e portais globais (Glassdoor, Wellfound, Himalayas).**

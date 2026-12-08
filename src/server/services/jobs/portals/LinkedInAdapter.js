@@ -60,9 +60,9 @@ export class LinkedInAdapter {
     return applicationsQuota(ctx.store, ctx.config);
   }
 
-  /** Pontua uma vaga contra o currículo (re-score ao salvar de um portal). */
-  score(job, resume) {
-    return scoreJob(job, resume);
+  /** Pontua uma vaga contra o currículo via API de IA (0.1.38). */
+  async score(ctx, job, resume) {
+    return scoreJob(ctx, job, resume);
   }
 }
 

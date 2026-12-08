@@ -4,8 +4,9 @@
  * Contratos verificados (comportamento, não strings):
  *   1. catálogo completo: todos os portais do PORTAIS.md mapeados, ids
  *      únicos, apenas Indeed/Gupy implementados
- *   2. match com LLM configurado: parse do JSON, score 0-100 e fallback
- *      local quando não há credencial (nada de provider fixo no código)
+ *   2. match SEMPRE via API de IA (OpenAI): prompt com currículo + vaga,
+ *      resposta preenche matchScore/missingSkills/matchSummary; sem chave
+ *      configurada a IA devolve erro claro — nada de fallback local/TF-IDF
  *   3. BasePortalScraper: heurística de preenchimento (pickAnswer) e a
  *      fixture determinística dos portais (JOBFINDER_PORTALS_MOCK=1 devolve
  *      vagas e o MESMO contrato de candidatura real, sem navegador)
@@ -15,6 +16,7 @@
  * Rodar com: node --test tests/test_portals.js
  */
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { test } from 'node:test';
 
 import {
@@ -29,7 +31,6 @@ import { clampScore, parseMatchJson, matchJobWithLLM, answerOpenQuestion } from 
 import { pickAnswer } from '../src/server/services/jobs/portals/BasePortalScraper.js';
 import { mockJobs as indeedMock } from '../src/server/services/jobs/portals/IndeedPortal.js';
 import { mockJobs as gupyMock } from '../src/server/services/jobs/portals/GupyPortal.js';
-import { matchScore } from '../src/server/services/jobs/matcher.mjs';
 
 const PORTAIS_MD_NAMES = [
   'indeed', 'visasponsor-jobs', 'jobgether', 'expatjobs-io', 'eures',
@@ -98,8 +99,37 @@ test('URLs de busca: Indeed troca de domínio por país', () => {
   assert.match(decodeURIComponent(br), /nodejs dev/, 'query preservada');
 });
 
-test('match: parse do JSON do LLM e score clampeado', () => {
-  const parsed = parseMatchJson('texto antes {"score": 87, "skillGaps": ["k8s"], "matchedSkills": ["node"]} depois');
+// ---- match: SEMPRE via API de IA (sem fallback local) --------------------
+
+/**
+ * Sobe um endpoint OpenAI-compatible local (contrato REAL de HTTP): devolve
+ * `reply` em choices[0].message.content e registra o corpo recebido.
+ * @returns {Promise<{ baseUrl: string, received: object[], close: () => Promise<void> }>}
+ */
+function startLlmServer(reply) {
+  const received = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      received.push({ url: req.url, body: JSON.parse(body || '{}') });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }));
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ baseUrl: `http://127.0.0.1:${server.address().port}/v1`, received, close: () => new Promise((done) => server.close(done)) });
+    });
+  });
+}
+
+const RESUME = { text: 'Dev Node.js com React e TypeScript. Experiência em APIs REST e PostgreSQL.', skills: ['node', 'react', 'typescript'] };
+const JOB = { title: 'Dev Node.js Senior', company: 'Tech', description: 'Node.js, TypeScript, REST, Kubernetes.' };
+const llmCtx = (baseUrl) => ({ config: { llm: { provider: 'openai', apiKey: 'test-key', baseUrl, model: 'gpt-test' } } });
+
+test('match: parse do JSON da IA e score clampeado', () => {
+  const parsed = parseMatchJson('texto antes {"score": 87, "missingSkills": ["k8s"], "matchedSkills": ["node"]} depois');
   assert.equal(parsed.score, 87);
   assert.equal(clampScore(87), 87);
   assert.equal(clampScore(-5), 0);
@@ -108,29 +138,81 @@ test('match: parse do JSON do LLM e score clampeado', () => {
   assert.equal(parseMatchJson('sem json aqui'), null);
 });
 
-test('match: sem credencial configurada usa o matcher local (nunca inventa provider)', () => {
-  const resume = { text: 'Dev Node.js com React e TypeScript. Experiência em APIs REST e PostgreSQL.', skills: ['node', 'react', 'typescript'] };
-  const job = { title: 'Dev Node.js', company: 'X', description: 'Node.js, TypeScript, REST, PostgreSQL, React.' };
-  const local = matchScore(resume, job);
-  const ctx = { config: { llm: { provider: 'openai', apiKey: '' } }, store: null };
-  return matchJobWithLLM(ctx, resume, job).then((result) => {
-    assert.equal(result.source, 'local');
-    assert.equal(result.matchScore, local.score);
-    assert.ok(result.skillGaps);
-  });
+test('match: sem API key a IA devolve erro claro (nunca score por heurística local)', async () => {
+  const ctx = { config: { llm: { provider: 'openai', apiKey: '' } } };
+  await assert.rejects(
+    () => matchJobWithLLM(ctx, RESUME, JOB),
+    (err) => {
+      assert.equal(err.status, 503);
+      assert.equal(err.code, 'llm_key_required');
+      assert.match(err.message, /Necessário configurar API Key da OpenAI/);
+      return true;
+    }
+  );
 });
 
-test('match: LLM que responde JSON define score e fonte llm', async () => {
-  const resume = { text: 'Dev Node.js sênior', skills: ['node'] };
-  const job = { title: 'Dev Node.js', description: 'Node.js, kubernetes' };
-  const ctx = {
-    config: { llm: { provider: 'openai', apiKey: 'test-key', baseUrl: 'http://127.0.0.1:1', model: 'gpt-test' } },
-  };
-  // Sem servidor LLM real: a chamada falha e cai no local — o contrato de
-  // fallback continua válido (não lança).
-  const result = await matchJobWithLLM(ctx, resume, job);
-  assert.ok(['local', 'llm'].includes(result.source));
-  assert.ok(Number.isInteger(result.matchScore));
+test('match: sem currículo salvo devolve score 0 com aviso (sem chamar a API)', async () => {
+  const result = await matchJobWithLLM(llmCtx('http://127.0.0.1:1'), null, JOB);
+  assert.equal(result.source, 'none');
+  assert.equal(result.matchScore, 0);
+  assert.deepEqual(result.missingSkills, []);
+  assert.match(result.matchSummary, /Envie seu currículo/);
+});
+
+test('match: IA recebe currículo + descrição da vaga e devolve score, lacunas e resumo', async () => {
+  const reply = JSON.stringify({
+    score: 87,
+    missingSkills: ['kubernetes'],
+    matchedSkills: ['node', 'react', 'typescript'],
+    matchSummary: 'Boa aderência: faltam Kubernetes e práticas de orquestração.',
+  });
+  const llm = await startLlmServer(reply);
+  try {
+    const result = await matchJobWithLLM(llmCtx(llm.baseUrl), RESUME, JOB);
+    assert.equal(result.source, 'llm');
+    assert.equal(result.matchScore, 87);
+    assert.deepEqual(result.missingSkills, ['kubernetes']);
+    assert.deepEqual(result.matchedSkills, ['node', 'react', 'typescript']);
+    assert.match(result.matchSummary, /Kubernetes/);
+
+    // O prompt realmente levado à API contém currículo e descrição da vaga.
+    assert.equal(llm.received.length, 1);
+    const messages = llm.received[0].body.messages;
+    const userPrompt = messages.map((m) => m.content).join('\n');
+    assert.match(userPrompt, /CURRÍCULO:/);
+    assert.match(userPrompt, /VAGA:/);
+    assert.match(userPrompt, /Dev Node\.js com React/);
+    assert.match(userPrompt, /Kubernetes/);
+  } finally {
+    await llm.close();
+  }
+});
+
+test('match: resposta da IA sem JSON de match devolve erro claro (sem fallback local)', async () => {
+  const llm = await startLlmServer('texto puro, sem JSON nenhum');
+  try {
+    await assert.rejects(
+      () => matchJobWithLLM(llmCtx(llm.baseUrl), RESUME, JOB),
+      (err) => {
+        assert.equal(err.status, 502);
+        assert.equal(err.code, 'llm_invalid_response');
+        return true;
+      }
+    );
+  } finally {
+    await llm.close();
+  }
+});
+
+test('match: IA inalcançável devolve erro acionável (sem fallback local)', async () => {
+  await assert.rejects(
+    () => matchJobWithLLM(llmCtx('http://127.0.0.1:1'), RESUME, JOB),
+    (err) => {
+      assert.equal(err.status, 502);
+      assert.equal(err.code, 'llm_unavailable');
+      return true;
+    }
+  );
 });
 
 test('match: resposta aberta sem credencial devolve vazio (intervenção manual)', async () => {
@@ -180,13 +262,12 @@ test('workers: fila respeita teto por passe e quota diária — sem simulação'
   };
   const result = await processApplicationQueue({
     store,
-    // dryRun=false (modo real): a fixture devolve o envio confirmado, como
-    // o scraper real faria — o teste cobre o teto e o modo real.
-    config: { dryRun: false, limits: { applicationsPerDay: 2 } },
+    // Modo real: a fixture devolve o envio confirmado, como o scraper real.
+    config: { limits: { applicationsPerDay: 2 } },
     logger: null,
   });
   assert.equal(result.processed, 2, 'quota diária de 2 segura a terceira vaga');
-  assert.equal(result.submitted, result.processed, 'no modo real toda candidatura processada é enviada');
+  assert.equal(result.submitted, result.processed, 'toda candidatura processada é enviada');
   assert.equal(result.failed, 0);
   delete process.env.JOBFINDER_PORTALS_MOCK;
 });

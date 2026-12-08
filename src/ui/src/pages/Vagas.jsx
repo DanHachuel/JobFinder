@@ -170,7 +170,9 @@ export default function Vagas() {
       const unique = (data.jobs ?? []).filter((job) => (seen.has(job.url) ? false : (seen.add(job.url), true)));
       unique.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
       setResults(unique);
-      if (unique.length === 0) toast.info('Nenhuma vaga encontrada nos portais selecionados.');
+      const sourceError = (data.sources ?? []).find((s) => s.error)?.error;
+      if (sourceError) toast.error(`Busca interrompida: ${sourceError}`);
+      if (unique.length === 0 && !sourceError) toast.info('Nenhuma vaga encontrada nos portais selecionados.');
       else if ((data.skipped ?? []).length > 0) toast.info(`${data.skipped.length} portal(is) sem implementação foram ignorados.`);
     } catch (err) {
       toast.error(`Busca falhou: ${err.message}`);
@@ -342,6 +344,9 @@ export default function Vagas() {
                   <p className="mt-1 text-xs text-gray-400">
                     Indeed e Gupy estão funcionais. Os demais portais do país já estão mapeados e chegam em breve.
                   </p>
+                  <p className="mt-1 text-xs text-gray-400">
+                    O match de cada vaga é calculado pela IA configurada em Configurações (API Key da OpenAI).
+                  </p>
                 </div>
               </>
             )}
@@ -379,10 +384,10 @@ export default function Vagas() {
                 <div className="mt-3">
                   <ProgressBar percent={job.matchScore} tone={scoreBarColor(job.matchScore)} showPercent={false} />
                 </div>
-                <p className="mt-2 text-xs font-medium text-gray-600">{job.recommendation}</p>
-                {job.skillGaps?.length > 0 && (
+                <p className="mt-2 text-xs font-medium text-gray-600">{job.matchSummary}</p>
+                {(job.missingSkills ?? job.skillGaps)?.length > 0 && (
                   <p className="mt-1 text-xs text-gray-400">
-                    Lacunas: {job.skillGaps.join(', ')}
+                    Lacunas: {(job.missingSkills ?? job.skillGaps).join(', ')}
                   </p>
                 )}
                 <div className="mt-3 flex flex-wrap gap-2">
@@ -419,7 +424,8 @@ export default function Vagas() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{job.title}</p>
                   <p className="text-xs text-gray-500">{job.company} · {job.location}</p>
-                  {job.skillGaps?.length > 0 && <p className="text-xs text-gray-400">Lacunas: {job.skillGaps.join(', ')}</p>}
+                  {job.matchSummary && <p className="mt-1 text-xs text-gray-600">{job.matchSummary}</p>}
+                  {(job.missingSkills ?? job.skillGaps)?.length > 0 && <p className="text-xs text-gray-400">Lacunas: {(job.missingSkills ?? job.skillGaps).join(', ')}</p>}
                 </div>
                 <StatusBadge status={job.status === 'discarded' ? 'discarded' : 'saved'} />
                 <span className={`text-lg font-bold ${scoreTone(job.matchScore)}`}>{job.matchScore}</span>

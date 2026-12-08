@@ -3,11 +3,13 @@
  *
  * Search goes through the LINKEDIN CHANNEL (real read since 0.1.33: without
  * a connected channel it fails with 503 `channel_required` instead of
- * returning demo data). Every result is scored against the local resume.
- * Saved/discarded jobs persist in jobs.json with their score and gaps.
+ * returning demo data). Every result is scored by the AI API (OpenAI) —
+ * no local fallback: without the configured key the match fails with a
+ * clear error (portalMatch). Saved/discarded jobs persist in jobs.json
+ * with their score, gaps and summary.
  */
 import { HttpError } from '../../middleware/errors.mjs';
-import { matchScore, recommend } from './matcher.mjs';
+import { matchJobWithLLM } from './portals/portalMatch.mjs';
 import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
 
 /** Build the search filters from the request body. */
@@ -20,7 +22,7 @@ export function buildFilters(body = {}) {
   };
 }
 
-/** Run the search and score results against the resume. */
+/** Run the search and score results against the resume via the AI API. */
 export async function searchJobs(ctx, filters) {
   const { store, logger, config, rateLimiter } = ctx;
   // Busca é ação REAL: sem conta conectada nada é simulado (503 channel_required).
@@ -30,23 +32,34 @@ export async function searchJobs(ctx, filters) {
   }
   const found = await client.searchJobs(filters);
   const resume = store.read('resume.json', null);
-  const jobs = found.map((job) => scoreJob(job, resume));
+  // Match via API de IA: uma chamada por vaga (teto de 12, como no Fluxo B).
+  const jobs = [];
+  for (const job of found.slice(0, 12)) {
+    jobs.push(await scoreJob(ctx, job, resume));
+  }
   jobs.sort((a, b) => b.matchScore - a.matchScore);
   logger.info('jobs', 'job search', { filters, found: jobs.length, mode });
   return { jobs, mode };
 }
 
-/** Attach the match score + gaps to a job. */
-export function scoreJob(job, resume) {
-  const hasResume = Boolean(resume?.text);
-  const match = hasResume ? matchScore(resume, job) : { score: 0, skillGaps: [], matchedSkills: [], coverage: 0 };
-  return {
-    ...job,
-    matchScore: match.score,
-    skillGaps: match.skillGaps,
-    matchedSkills: match.matchedSkills,
-    recommendation: hasResume ? recommend(match.score) : 'Envie seu curriculo para ver o match.',
-  };
+/**
+ * Attach o match via API de IA à vaga. Sem currículo salvo não há o que
+ * comparar: score 0 com aviso, sem chamar a API. Sem chave a IA responde
+ * com erro claro (a busca falha de forma explícita — nada de TF-IDF).
+ */
+export async function scoreJob(ctx, job, resume) {
+  if (!resume?.text) {
+    return {
+      ...job,
+      matchScore: 0,
+      missingSkills: [],
+      matchedSkills: [],
+      matchSummary: 'Envie seu currículo para ver o match.',
+      source: 'none',
+    };
+  }
+  const match = await matchJobWithLLM(ctx, resume, job);
+  return { ...job, ...match };
 }
 
 /** Persist a search result as saved/discarded/queued (queued = fila do worker). */
@@ -64,6 +77,8 @@ export async function saveJob(ctx, job, status) {
     const updated = await store.patch('jobs.json', existing.id, { status, matchScore: job.matchScore ?? existing.matchScore });
     return updated;
   }
+  // Campos legados de leitura (skillGaps/recommendation) só como fallback
+  // para vagas salvas antes da 0.1.38 — novos registros usam missingSkills.
   const created = await store.create(
     'jobs.json',
     {
@@ -78,10 +93,9 @@ export async function saveJob(ctx, job, status) {
       portal: job.portal ?? null,
       status,
       matchScore: job.matchScore ?? 0,
-      skillGaps: job.skillGaps ?? [],
+      missingSkills: job.missingSkills ?? job.skillGaps ?? [],
       matchedSkills: job.matchedSkills ?? [],
-      recommendation: job.recommendation ?? null,
-      simulated: Boolean(job.simulated),
+      matchSummary: job.matchSummary ?? job.recommendation ?? null,
     },
     'job'
   );
@@ -99,6 +113,6 @@ export async function setJobStatus(ctx, id, status) {
   const job = store.find('jobs.json', id);
   if (!job) throw new HttpError(404, 'not_found', 'Job not found');
   const updated = await store.patch('jobs.json', id, { status });
-  logger.info('jobs', 'job status changed', { id, status });
+  logger?.info('jobs', 'job status changed', { id, status });
   return updated;
 }

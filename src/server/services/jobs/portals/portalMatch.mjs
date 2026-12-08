@@ -1,69 +1,76 @@
 /**
- * JobFinder — match de vagas com o LLM CONFIGURADO PELO USUÁRIO.
+ * JobFinder — match de vagas com a API de IA (OpenAI).
  *
- * NADA de provider hardcoded: o serviço de LLM (services/llm) lê
- * config.llm — provider, modelo, chave e baseUrl definidos na tela de
- * Configurações (OpenAI, DeepSeek, Anthropic, ou qualquer endpoint
- * OpenAI-compatible que o usuário apontar). O JobFinder não força nem
- * depende de provedor local específico.
+ * Regra de ouro (0.1.38): o match é SEMPRE calculado pela API de IA
+ * configurada na tela de Configurações (provider padrão: OpenAI — a mesma
+ * infraestrutura multi-provider do services/llm atende DeepSeek/Anthropic
+ * e qualquer endpoint OpenAI-compatible apontado pelo usuário).
  *
- * Estratégia em duas camadas:
- *   1. LLM (quando disponível): score 0-100 + lacunas + leitura da vaga
- *   2. Fallback local: matcher TF-IDF (offline, sempre disponível)
- * Falha do LLM NUNCA derruba a busca — cai no fallback e registra.
+ * NÃO existe fallback local (TF-IDF), heurística offline nem simulação:
+ * sem API key configurada o match falha com erro claro
+ * ("Necessário configurar API Key da OpenAI") — nada de score inventado.
+ *
+ * O prompt enviado contém o texto do currículo e a descrição da vaga; a
+ * resposta preenche matchScore (0-100), missingSkills e matchSummary.
  */
 
 import { chat } from '../../llm/index.mjs';
-import { matchScore as localMatch, recommend } from '../matcher.mjs';
+import { HttpError } from '../../../middleware/errors.mjs';
 
 const SYSTEM_PROMPT =
   'Você é um avaliador de candidaturas. Compare o currículo com a vaga e ' +
-  'responda APENAS com JSON válido: {"score":0-100,"skillGaps":["..."],"matchedSkills":["..."],' +
-  '"recommendation":"frase curta em português"}';
+  'responda APENAS com JSON válido: {"score":0-100,"missingSkills":["..."],' +
+  '"matchedSkills":["..."],"matchSummary":"parágrafo em português explicando o score"}';
 
 /**
- * Marca uma vaga com o LLM configurado; falha/indisponibilidade -> matcher local.
+ * Marca uma vaga com a API de IA. Falha (sem chave, sem rede, resposta
+ * inválida) devolve HTTPError com mensagem acionável — nunca um score
+ * fabricado por heurística local. Sem currículo salvo não há o que
+ * comparar: score 0 com aviso, sem chamar a API.
  * @param {object} ctx { config }
- * @param {object} resume resume.json parseado
- * @param {object} job vaga
- * @returns {Promise<{ matchScore, skillGaps, matchedSkills, recommendation, source: 'llm'|'local', lmmError? }>}
+ * @param {object} resume resume.json parseado (texto cru do currículo)
+ * @param {object} job vaga { title, company, description }
+ * @returns {Promise<{ matchScore:number, missingSkills:string[], matchedSkills:string[], matchSummary:string, source:'llm'|'none' }>}
  */
 export async function matchJobWithLLM(ctx, resume, job) {
-  const local = localMatch(resume, job);
-  const base = {
-    skillGaps: local.skillGaps,
-    matchedSkills: local.matchedSkills,
-    recommendation: recommend(local.score),
-  };
-
-  const config = ctx?.config;
-  const hasCredentials = Boolean(config?.llm?.apiKey);
-  if (!resume?.text || !hasCredentials) {
-    // Sem credencial configurada: matcher local (não improvisa provider).
-    return { ...base, matchScore: local.score, source: hasCredentials ? 'local' : 'local' };
+  if (!resume?.text) {
+    return {
+      matchScore: 0,
+      missingSkills: [],
+      matchedSkills: [],
+      matchSummary: 'Envie seu currículo para ver o match.',
+      source: 'none',
+    };
+  }
+  if (!ctx?.config?.llm?.apiKey) {
+    throw new HttpError(503, 'llm_key_required', 'Necessário configurar API Key da OpenAI em Configurações para calcular o match.');
   }
 
+  let text;
   try {
-    const { text } = await chat(config, {
+    ({ text } = await chat(ctx.config, {
       system: SYSTEM_PROMPT,
       prompt: `CURRÍCULO:\n${String(resume.text).slice(0, 6000)}\n\nVAGA:\n${job?.title ?? ''} — ${job?.company ?? ''}\n${String(job?.description ?? '').slice(0, 4000)}`,
-    });
-    const parsed = parseMatchJson(text);
-    if (!parsed) return { ...base, matchScore: local.score, source: 'local', llmError: 'resposta do LLM não é JSON válido' };
-    return {
-      matchScore: clampScore(parsed.score ?? local.score),
-      skillGaps: Array.isArray(parsed.skillGaps) ? parsed.skillGaps : local.skillGaps,
-      matchedSkills: Array.isArray(parsed.matchedSkills) ? parsed.matchedSkills : local.matchedSkills,
-      recommendation: parsed.recommendation || recommend(local.score),
-      source: 'llm',
-    };
+    }));
   } catch (err) {
-    // LLM indisponível (sem chave, sem rede, endpoint errado): local.
-    return { ...base, matchScore: local.score, source: 'local', llmError: err?.message ?? String(err) };
+    throw new HttpError(502, 'llm_unavailable', `Não foi possível consultar a IA para calcular o match: ${err?.message ?? String(err)}`);
   }
+
+  const parsed = parseMatchJson(text);
+  if (!parsed || typeof parsed.score !== 'number') {
+    throw new HttpError(502, 'llm_invalid_response', 'A IA não devolveu um JSON de match válido (score numérico, missingSkills e matchSummary).');
+  }
+
+  return {
+    matchScore: clampScore(parsed.score),
+    missingSkills: toStringArray(parsed.missingSkills),
+    matchedSkills: toStringArray(parsed.matchedSkills),
+    matchSummary: typeof parsed.matchSummary === 'string' ? parsed.matchSummary : '',
+    source: 'llm',
+  };
 }
 
-/** Extrai o JSON da resposta do LLM (tolera bloco ```json). */
+/** Extrai o JSON da resposta da IA (tolera bloco ```json). */
 export function parseMatchJson(text) {
   const raw = String(text ?? '').trim();
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
@@ -82,9 +89,15 @@ export function clampScore(value) {
   return Math.max(0, Math.min(100, n));
 }
 
+/** Array de strings validado (ignora entradas não-string). */
+function toStringArray(value) {
+  return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+}
+
 /**
  * Resposta para pergunta aberta do formulário ("Por que quer trabalhar aqui?").
- * LLM configurado; falha devolve string vazia (o campo fica para intervenção).
+ * Sem chave configurada devolve string vazia — o campo fica para intervenção
+ * manual (nada é inventado).
  */
 export async function answerOpenQuestion(config, { question, job, resume }) {
   const hasCredentials = Boolean(config?.llm?.apiKey);
@@ -93,11 +106,11 @@ export async function answerOpenQuestion(config, { question, job, resume }) {
     const { text } = await chat(config, {
       system:
         'Você escreve respostas curtas (máx. 400 caracteres), profissionais e específicas para ' +
-        'formulários de candidatura, em português, com base no currículo e na vaga.',
+        'formulários de candidatura, em português, com base no currículo e a vaga.',
       prompt: `PERGUNTA: ${String(question ?? '').slice(0, 500)}\n\nVAGA: ${job?.title ?? ''} — ${job?.company ?? ''}\n${String(job?.description ?? '').slice(0, 1500)}\n\nCURRÍCULO:\n${String(resume?.text ?? '').slice(0, 3000)}`,
     });
     return String(text ?? '').trim().slice(0, 1200);
   } catch {
-    return ''; // sem LLM: o campo fica sem resposta (intervenção manual)
+    return ''; // IA indisponível: o campo fica sem resposta (intervenção manual)
   }
 }

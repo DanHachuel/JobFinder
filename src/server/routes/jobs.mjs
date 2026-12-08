@@ -155,12 +155,12 @@ export async function jobsRoutes(ctx) {
       const job = store.find('jobs.json', req.params.id);
       if (!job) throw notFound('Job');
       const resume = store.read('resume.json', null);
-      const scored = scoreJob(job, resume);
+      const scored = await scoreJob(ctx, job, resume);
       const updated = await store.patch('jobs.json', job.id, {
         matchScore: scored.matchScore,
-        skillGaps: scored.skillGaps,
+        missingSkills: scored.missingSkills,
         matchedSkills: scored.matchedSkills,
-        recommendation: scored.recommendation,
+        matchSummary: scored.matchSummary,
       });
       res.json({ job: updated });
     })

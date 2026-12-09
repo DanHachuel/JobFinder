@@ -6,6 +6,16 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.44] - 2026-12-09
+
+**Perf(Jobs): Refatoração da busca do LinkedIn para API Guest via HTTP (sem Playwright), com paginação e rate limiting.**
+
+### Changed
+
+- **Busca guest via HTTP puro** (`guestSearch.mjs`): a busca pública de vagas do LinkedIn passou a usar a **API Guest** (`jobs-guest/jobs/api/seeMoreJobPostings/search`) com `GET` + headers de navegador — **Playwright removido da busca** (continua exclusivo do Easy Apply). Parser próprio (zero dependência nova) extrai de cada card `<li>`: `id` (`data-entity-urn`), `title`, `company`, `location` e `url` — valendo também o link absoluto e o `datetime`.
+- **Paginação controlada**: até **4 páginas (100 vagas)**, 25 por requisição via parâmetro `start`; **delay de 1,5 s** entre requisições; **429 interrompe** a paginação e devolve o que já foi obtido (não insiste); 403/anti-bot devolve erro claro `guest_blocked`.
+- **Match mais rápido**: o score das vagas (LinkedIn e portais) é calculado em **lotes de 5 em paralelo** — a busca completa cabe em segundos.
+
 ## [0.1.43] - 2026-12-09
 
 **Feat(Portals): Implementação de providers para ATSs (Greenhouse, Lever, Ashby) e portais via HTTP (sem Playwright).**

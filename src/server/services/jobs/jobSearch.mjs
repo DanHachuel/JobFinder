@@ -38,10 +38,13 @@ export async function searchJobs(ctx, filters) {
   const { client, mode } = createLinkedInClient(ctx);
   const found = client ? await client.searchJobs(filters) : await searchJobsGuest(filters);
   const resume = store.read('resume.json', null);
-  // Match via API de IA: uma chamada por vaga (teto de 12, como no Fluxo B).
+  // Match via API de IA: lotes de 5 em paralelo (teto de 12 vagas) — mantém
+  // a busca completa em segundos sem spam no provedor.
+  const slice = found.slice(0, 12);
   const jobs = [];
-  for (const job of found.slice(0, 12)) {
-    jobs.push(await scoreJob(ctx, job, resume));
+  for (let i = 0; i < slice.length; i += 5) {
+    const batch = await Promise.all(slice.slice(i, i + 5).map((job) => scoreJob(ctx, job, resume)));
+    jobs.push(...batch);
   }
   jobs.sort((a, b) => b.matchScore - a.matchScore);
   logger?.info('jobs', 'job search', { filters, found: jobs.length, mode: client ? mode : 'guest' });

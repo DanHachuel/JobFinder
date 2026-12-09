@@ -63,10 +63,19 @@ export async function searchPortal(ctx, { portalId, country = 'BR', query, locat
     const providerResult = await resolved.provider.fetch(resolved.entry, { country });
     const raw = Array.isArray(providerResult) ? providerResult : providerResult?.jobs ?? [];
     const resume = ctx.store.read('resume.json', null);
+    // Match via API de IA em lotes de 5 (paralelo) — busca completa em segundos.
     const jobs = [];
-    for (const job of raw.slice(0, 12)) {
-      const match = await matchJobWithLLM(ctx, resume, job);
-      jobs.push({ ...job, portal: portalId, sourceName: portal.name, ...match });
+    const slice = raw.slice(0, 12);
+    for (let i = 0; i < slice.length; i += 5) {
+      const batch = await Promise.all(
+        slice.slice(i, i + 5).map(async (job) => ({
+          ...job,
+          portal: portalId,
+          sourceName: portal.name,
+          ...(await matchJobWithLLM(ctx, resume, job)),
+        }))
+      );
+      jobs.push(...batch);
     }
     jobs.sort((a, b) => b.matchScore - a.matchScore);
     ctx.logger?.info('jobs:portals', 'busca via provider', { portal: portalId, provider: portal.provider, found: jobs.length });

@@ -169,7 +169,7 @@ try {
   const noKey = await api('POST', '/jobs/portals/search', { portals: ['indeed'], country: 'BR', query: 'desenvolvedor node' });
   const noKeySource = (noKey.json?.sources ?? []).find((s) => s.error);
   check('busca sem chave falha explícita por fonte (llm_key_required)', (noKey.json?.jobs ?? []).length === 0 && noKeySource?.code === 'llm_key_required', `HTTP ${noKey.status} ${JSON.stringify(noKeySource?.code)}`);
-  check('mensagem pede a API Key da OpenAI (nada de score fabricado)', /API Key da OpenAI/.test(noKeySource?.error ?? ''), noKeySource?.error);
+  check('mensagem pede a API key do provedor de IA (nada de score fabricado)', /API key/i.test(noKeySource?.error ?? ''), noKeySource?.error);
   await api('PUT', '/config', { llm: { provider: 'openai', apiKey: 'test-key', baseUrl: llmBase, model: 'gpt-test' } });
   check('resposta da busca não tem campo de ensaio', !hasLegacyKey(search.json), Object.keys(search.json ?? {}).join(','));
   check('nenhuma vaga vem marcada como ensaio', (search.json?.jobs ?? []).every((j) => j[LEGACY_MARK] !== true));

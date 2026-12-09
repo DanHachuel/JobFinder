@@ -1,16 +1,20 @@
 /**
- * JobFinder — busca PÚBLICA de vagas no LinkedIn (guest, sem conta).
+ * JobFinder — busca PÚBLICA de vagas no LinkedIn (guest API via HTTP).
  *
  * Regra de negócio (0.1.39): buscar vagas é ação PÚBLICA. O usuário não
  * precisa de cookies/API para buscar e visualizar — o login só é exigido
  * para CANDIDATURAS (Easy Apply), convites e DMs (easyApply.mjs /
  * requireLiveLinkedInClient).
  *
- * Implementação: Playwright anônimo (sem cookies) na URL pública de vagas
- * do LinkedIn. Nada é inventado:
- *   - authwall/login -> HttpError 503 `guest_blocked` (mensagem amigável)
- *   - página pública sem cards -> lista vazia (busca honesta sem resultado)
- *   - navegador indisponível -> HttpError 503 `service_unavailable`
+ * Regra de ouro (0.1.44): a busca NÃO usa Playwright (exclusivo do Easy
+ * Apply). A busca bate na API Guest pública do LinkedIn via HTTP puro
+ * (`jobs-guest/.../seeMoreJobPostings/search`) e faz parsing do HTML
+ * devolvido — muito mais rápida que renderizar a página num navegador.
+ *
+ * Nada é inventado:
+ *   - 429 (rate limit) -> para a paginação e devolve o que já foi obtido
+ *   - 403/999 (anti-bot) -> HttpError 503 `guest_blocked` (mensagem amigável)
+ *   - resposta sem cards -> lista vazia (busca honesta sem resultado)
  *
  * A fixture determinística (JOBFINDER_LINKEDIN_GUEST_MOCK=1) existe apenas
  * para os testes de contrato — mesmo padrão dos scrapers dos portais
@@ -18,9 +22,15 @@
  */
 import { HttpError } from '../../middleware/errors.mjs';
 
-const PUBLIC_SEARCH_URL = 'https://www.linkedin.com/jobs/search';
+const GUEST_API_URL = 'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search';
+const PAGE_SIZE = 25;
+const MAX_PAGES = 4;
+const REQUEST_DELAY_MS = 1500;
+const REQUEST_TIMEOUT_MS = 15_000;
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Vagas fixture dos testes de contrato (nunca usada em produção). */
 export function guestMockJobs(filters = {}) {
@@ -50,18 +60,156 @@ export function guestMockJobs(filters = {}) {
 }
 
 /**
- * Monta a URL pública de busca. O país selecionado no dropdown vai no
- * parâmetro `location` da query string (o LinkedIn aceita o nome do país).
- * `country` tem prioridade; `location` (texto livre) segue aceito para
- * retrocompatibilidade. Keywords vazios não poluem a URL.
+ * Monta a URL da API Guest. O país selecionado no dropdown vai no parâmetro
+ * `location` da query string (o LinkedIn aceita o nome do país). `country`
+ * tem prioridade; `location` (texto livre) segue aceito (retrocompatibilidade).
+ * JOBFINDER_GUEST_API_URL (apenas em testes) redireciona para o fixture local.
  */
-export function buildGuestSearchUrl(filters = {}) {
-  const url = new URL(PUBLIC_SEARCH_URL);
+export function buildGuestSearchUrl(filters = {}, start = 0) {
+  const base = process.env.JOBFINDER_GUEST_API_URL || GUEST_API_URL;
+  const url = new URL(base);
   const keywords = String(filters.title ?? filters.keywords ?? '').trim();
   const location = String(filters.country ?? filters.location ?? '').trim();
-  if (keywords) url.searchParams.set('keywords', keywords);
-  if (location) url.searchParams.set('location', location);
+  url.searchParams.set('keywords', keywords);
+  url.searchParams.set('location', location);
+  url.searchParams.set('start', String(start));
   return url.toString();
+}
+
+/** Strip de tags + entidades básicas (parser próprio — zero dependência). */
+function stripTags(html) {
+  return String(html ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&/gi, '&')
+    .replace(/</gi, '<')
+    .replace(/>/gi, '>')
+    .replace(/"/gi, '"')
+    .replace(/'/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&aacute;/gi, 'á')
+    .replace(/&atilde;/gi, 'ã')
+    .replace(/&ccedil;/gi, 'ç')
+    .replace(/&eacute;/gi, 'é')
+    .replace(/&iacute;/gi, 'í')
+    .replace(/&oacute;/gi, 'ó')
+    .replace(/&uacute;/gi, 'ú')
+    .replace(/&/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Primeiro grupo de captura que bater, já limpo. */
+function firstMatch(block, re) {
+  const m = re.exec(block);
+  return m ? stripTags(m[1]) : '';
+}
+
+/** href de um <a class="...base-card__full-link..."> (atributo em qualquer ordem). */
+function fullLinkHref(block) {
+  const anchor = /<a\b[^>]*>/i.exec(block);
+  if (!anchor) return '';
+  const tag = anchor[0];
+  if (!/base-card__full-link/.test(tag)) return '';
+  const href = /href="([^"]*)"/i.exec(tag);
+  return href ? stripTags(href[1]) : '';
+}
+
+/**
+ * Parsing do HTML da API Guest: cada `<li data-entity-urn="urn:li:jobPosting:…">`
+ * é um card de vaga. Exportado para os testes de contrato.
+ */
+export function parseGuestJobsHtml(html) {
+  const jobs = [];
+  const liRe = /<li\b([^>]*)>([\s\S]*?)<\/li>/gi;
+  let match;
+  while ((match = liRe.exec(html)) !== null) {
+    const attrs = match[1] ?? '';
+    const block = match[2] ?? '';
+    const urn = /data-entity-urn="urn:li:jobPosting:(\d+)"/i.exec(attrs);
+    if (!urn) continue;
+    const title = firstMatch(block, /<h3\b[^>]*class="[^"]*base-search-card__title[^"]*"[^>]*>([\s\S]*?)<\/h3>/i);
+    const company = firstMatch(block, /<h4\b[^>]*class="[^"]*base-search-card__subtitle[^"]*"[^>]*>([\s\S]*?)<\/h4>/i);
+    const location = firstMatch(block, /<span\b[^>]*class="[^"]*job-search-card__location[^"]*"[^>]*>([\s\S]*?)<\/span>/i);
+    const rawUrl = fullLinkHref(block);
+    const listedAt = (/<time\b[^>]*datetime="([^"]*)"/i.exec(block) ?? [])[1] ?? null;
+    if (!title || !rawUrl) continue;
+    let url;
+    try {
+      url = new URL(rawUrl, GUEST_API_URL).toString();
+    } catch {
+      continue;
+    }
+    jobs.push({
+      id: urn[1],
+      title,
+      company,
+      location,
+      listedAt,
+      url,
+    });
+  }
+  return jobs;
+}
+
+/**
+ * GET de uma página da API Guest (25 vagas). Sem Playwright.
+ * @returns {Promise<{ jobs: object[], rateLimited: boolean }>}
+ */
+export async function fetchGuestJobs(filters = {}, start = 0) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let res;
+  try {
+    res = await fetch(buildGuestSearchUrl(filters, start), {
+      headers: {
+        'user-agent': USER_AGENT,
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'accept-language': 'pt-BR,pt;q=0.9,en;q=0.8',
+      },
+      signal: controller.signal,
+      redirect: 'follow',
+    });
+  } catch (err) {
+    throw new HttpError(502, 'guest_unreachable', `Não foi possível consultar o LinkedIn (${err?.message ?? err}). Verifique sua conexão e tente novamente.`);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (res.status === 429) {
+    // Rate limit: não insiste — quem chama devolve o que já tem.
+    return { jobs: [], rateLimited: true };
+  }
+  if (res.status === 403 || res.status === 999) {
+    throw new HttpError(
+      503,
+      'guest_blocked',
+      'O LinkedIn bloqueou esta consulta pública (anti-bot). Aguarde alguns minutos e tente novamente; conectar sua conta em Integrações não é necessário para buscar.'
+    );
+  }
+  if (!res.ok) {
+    throw new HttpError(502, `guest_http_${res.status}`, `O LinkedIn respondeu HTTP ${res.status} na busca pública.`);
+  }
+  const html = await res.text();
+  return { jobs: parseGuestJobsHtml(html), rateLimited: false };
+}
+
+/**
+ * Busca pública completa com paginação controlada (até 4 páginas = 100 vagas),
+ * delay de 1,5 s entre requisições e parada imediata em 429.
+ */
+export async function searchGuestJobsPaginated(filters = {}) {
+  const jobs = [];
+  let start = 0;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { jobs: pageJobs, rateLimited } = await fetchGuestJobs(filters, start);
+    if (rateLimited) break;
+    if (pageJobs.length === 0) break;
+    jobs.push(...pageJobs);
+    if (pageJobs.length < PAGE_SIZE) break;
+    start += PAGE_SIZE;
+    if (page < MAX_PAGES - 1) await wait(REQUEST_DELAY_MS);
+  }
+  return jobs;
 }
 
 /** Busca pública de vagas (sem cookies): devolve vagas reais ou falha clara. */
@@ -69,86 +217,15 @@ export async function searchJobsGuest(filters = {}) {
   if (process.env.JOBFINDER_LINKEDIN_GUEST_MOCK === '1') {
     return guestMockJobs(filters);
   }
-
-  const chromium = await loadPlaywright();
-  const browser = await chromium.launch({
-    headless: true,
-    args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'],
-  });
-  const context = await browser.newContext({
-    locale: 'pt-BR',
-    userAgent: USER_AGENT,
-    viewport: { width: 1366, height: 900 },
-  });
-  const page = await context.newPage();
-  try {
-    await page.goto(buildGuestSearchUrl(filters), { waitUntil: 'domcontentloaded', timeout: 45_000 });
-
-    // Authwall/login: a busca pública foi barrada — erro claro, nada inventado.
-    if (/linkedin\.com\/(?:[a-z-]+\/)?(?:login|authwall|uas)/i.test(page.url())) {
-      throw new HttpError(
-        503,
-        'guest_blocked',
-        'O LinkedIn pediu autenticação para esta busca pública. Conecte sua conta em Integrações para buscar com a sessão.'
-      );
-    }
-
-    const cards = await page.$$eval('.base-card', (nodes) =>
-      nodes.map((node) => {
-        const text = (selector) => node.querySelector(selector)?.textContent?.trim() ?? null;
-        return {
-          jobId: node.querySelector('a.base-card__full-link')?.getAttribute('href')?.match(/\/jobs\/view\/(\d+)/)?.[1] ?? null,
-          title: text('.base-search-card__title'),
-          company: text('.base-search-card__subtitle'),
-          location: text('.job-search-card__location'),
-          listedAt: node.querySelector('time')?.getAttribute('datetime') ?? null,
-          url: node.querySelector('a.base-card__full-link')?.getAttribute('href') ?? null,
-        };
-      })
-    );
-
-    if (cards.length === 0) {
-      // Sem cards e sem authwall detectada: a página pode ter mudado. Confirma
-      // pelo conteúdo antes de devolver vazio (nunca inventa vagas).
-      const html = await page.content();
-      if (/authwall|login|Entrar|Sign in/i.test(html)) {
-        throw new HttpError(
-          503,
-          'guest_blocked',
-          'O LinkedIn pediu autenticação para esta busca pública. Conecte sua conta em Integrações para buscar com a sessão.'
-        );
-      }
-      return [];
-    }
-
-    return cards
-      .filter((card) => card.title && card.url)
-      .map((card) => ({
-        jobId: card.jobId ?? card.url,
-        title: card.title,
-        company: card.company,
-        location: card.location,
-        listedAt: card.listedAt,
-        easyApply: null,
-        url: new URL(card.url, PUBLIC_SEARCH_URL).toString(),
-        description: '',
-      }));
-  } finally {
-    await context.close().catch(() => {});
-    await browser.close().catch(() => {});
-  }
-}
-
-/** Playwright carregado sob demanda (falha -> erro claro, nunca simulação). */
-async function loadPlaywright() {
-  try {
-    const { chromium } = await import('playwright');
-    return chromium;
-  } catch {
-    throw new HttpError(
-      503,
-      'service_unavailable',
-      'O navegador de automação não está disponível no momento. Feche e abra o JobFinder para preparar o ambiente.'
-    );
-  }
+  const raw = await searchGuestJobsPaginated(filters);
+  return raw.map((job) => ({
+    jobId: job.id,
+    title: job.title,
+    company: job.company,
+    location: job.location,
+    listedAt: job.listedAt,
+    easyApply: null,
+    url: job.url,
+    description: '',
+  }));
 }

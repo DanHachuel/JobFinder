@@ -217,19 +217,34 @@ test('registry: entry do ATS é montado pela empresa/URL informada na busca', ()
   assert.equal(missing, null, 'ATS sem empresa não pode resolver entry');
 });
 
-test('registry: portais implementados declaram o provider; stubs seguem sem provider', async () => {
-  const { PORTALS_BY_ID } = await import('../src/server/services/jobs/portals/PortalsRegistry.js');
-  for (const id of ['greenhouse', 'lever', 'ashby', 'workable', 'remoteok']) {
+test('registry: portais implementados declaram o caminho (provider ou scraper)', async () => {
+  const { PORTALS, PORTALS_BY_ID } = await import('../src/server/services/jobs/portals/PortalsRegistry.js');
+  for (const portal of PORTALS) {
+    if (portal.id === 'linkedin') continue; // Fluxo A: fora do registry
+    if (portal.status !== 'implemented') {
+      assert.equal(portal.supportsSearch, false, `${portal.id} (stub) não deveria suportar busca`);
+      continue;
+    }
+    assert.ok(
+      typeof portal.provider === 'string' && portal.provider.length > 0 ? true : ['indeed', 'gupy'].includes(portal.id),
+      `${portal.id} implementado sem provider nem scraper`
+    );
+    assert.equal(portal.supportsSearch, true, `${portal.id} implementado deveria suportar busca`);
+  }
+  // Os 7 ATSs do prompt estão implementados com provider próprio.
+  for (const id of ['smartrecruiters', 'recruitee', 'personio', 'workday', 'icims', 'teamtailor', 'breezy']) {
     assert.equal(PORTALS_BY_ID[id].provider, id, `${id} deveria apontar para o provider`);
     assert.equal(PORTALS_BY_ID[id].status, 'implemented');
   }
-  for (const id of ['glassdoor', 'monster', 'wellfound', 'hired', 'dice', 'himalayas', 'catho', 'stepstone']) {
-    assert.equal(PORTALS_BY_ID[id].provider, 'generic-http', `${id} deveria apontar para generic-http`);
+  // Portais com chave declaram requiresKey.
+  for (const id of ['adzuna', 'reed', 'usajobs', 'findwork', 'jooble']) {
+    assert.equal(PORTALS_BY_ID[id].requiresKey, true, `${id} deveria exigir chave`);
     assert.equal(PORTALS_BY_ID[id].status, 'implemented');
   }
-  // ATSs sem API pública confirmada seguem stub, sem provider.
-  for (const id of ['smartrecruiters', 'workday']) {
-    assert.equal(PORTALS_BY_ID[id].status, 'stub', `${id} deveria seguir stub`);
+  // Portais JS/OAuth nunca têm busca.
+  for (const id of ['ziprecruiter', 'google-jobs', 'simplyhired', 'careerbuilder', 'upwork']) {
+    assert.equal(PORTALS_BY_ID[id].supportsSearch, false, `${id} não deveria suportar busca`);
+    assert.ok(PORTALS_BY_ID[id].requiresJs || PORTALS_BY_ID[id].requiresOAuth, `${id} deveria declarar a restrição`);
   }
   // Indeed/Gupy seguem no scraper existente (Playwright é exclusivo do LinkedIn Easy Apply).
   assert.equal(PORTALS_BY_ID['indeed'].provider, undefined);

@@ -33,6 +33,9 @@ export const DATA_FILES = [
 
 /** Default configuration written to config.json on first run. */
 export const DEFAULT_CONFIG = {
+  // Chaves de API dos portais que exigem autenticação (Adzuna, Reed,
+  // USAJobs, FindWork, Jooble). Vazio = portal bloqueado na UI.
+  portalApiKeys: {},
   schemaVersion: 1,
   port: 4040,
   host: '127.0.0.1',

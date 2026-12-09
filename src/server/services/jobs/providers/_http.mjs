@@ -27,9 +27,11 @@ function testHostAllowance() {
 }
 
 /**
- * Valida a URL contra a allowlist do provider (https obrigatório; host e
- * porta exatos; sem credenciais). O host de teste (127.0.0.1:porta) entra
- * só sob JOBFINDER_PROVIDER_TEST_HOST.
+ * Valida a URL contra a allowlist do provider. A allowlist casa o hostname
+ * exato OU qualquer subdomínio de um sufixo listado — boards de ATS vivem
+ * em `{slug}.host` (breezy.hr, recruitee.com, teamtailor.com...).
+ * https obrigatório; sem credenciais. O host de teste (127.0.0.1:porta)
+ * entra só sob JOBFINDER_PROVIDER_TEST_HOST.
  * @param {string} url
  * @param {string[]} allowedHosts
  */
@@ -48,7 +50,8 @@ export function assertProviderUrl(url, allowedHosts) {
     if (parsed.username || parsed.password) {
       throw new HttpError(400, 'provider_bad_url', `provider: URL não pode carregar credenciais: ${url}`);
     }
-    if (!allowedHosts.includes(parsed.hostname)) {
+    const hostAllowed = allowedHosts.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`));
+    if (!hostAllowed) {
       throw new HttpError(400, 'provider_bad_host', `provider: host não permitido: ${parsed.hostname}`);
     }
   }

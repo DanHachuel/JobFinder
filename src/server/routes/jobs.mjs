@@ -171,7 +171,13 @@ export async function jobsRoutes(ctx) {
     '/jobs/portals',
     asyncRoute((req, res) => {
       if (!portals) return portalUnavailable(res);
-      res.json({ portals: portals.listPortals(), quota: portals.portalQuota(ctx) });
+      const keys = ctx.config?.portalApiKeys ?? {};
+      // A UI mostra cadeado/aviso por portal: requiresKey sem chave configurada.
+      const list = portals.listPortals().map((portal) => ({
+        ...portal,
+        keyConfigured: portal.requiresKey ? Boolean(keys[portal.id]) : true,
+      }));
+      res.json({ portals: list, quota: portals.portalQuota(ctx) });
     })
   );
 

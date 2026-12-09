@@ -97,7 +97,7 @@ export default function Vagas() {
     api.get('/jobs/portals')
       .then((data) => {
         setPortals(data.portals ?? []);
-        setSelected((data.portals ?? []).filter((p) => isExternalPortal(p) && p.status === 'implemented').map((p) => p.id));
+        setSelected((data.portals ?? []).filter((p) => isExternalPortal(p) && p.status === 'implemented' && !p.requiresJs && !p.requiresOAuth && !(p.requiresKey && !p.keyConfigured)).map((p) => p.id));
       })
       .catch(() => setPortals([]));
   }, []);
@@ -119,9 +119,16 @@ export default function Vagas() {
     [portals, country]
   );
 
-  /** Trocar de país: mantém selecionados apenas os funcionais do novo país. */
+  /** Portal realmente buscável: implementado e sem travas de JS/OAuth/chave. */
+  const isSearchable = (p) =>
+    p.status === 'implemented' &&
+    !p.requiresJs &&
+    !p.requiresOAuth &&
+    !(p.requiresKey && !p.keyConfigured);
+
+  /** Trocar de país: mantém selecionados apenas os portais buscáveis. */
   useEffect(() => {
-    const visible = portals.filter((p) => isExternalPortal(p) && (p.countries?.includes('*') || p.countries?.includes(country)) && p.status === 'implemented');
+    const visible = portals.filter((p) => isExternalPortal(p) && (p.countries?.includes('*') || p.countries?.includes(country)) && isSearchable(p));
     setSelected(visible.map((p) => p.id));
   }, [country, portals]);
 
@@ -352,13 +359,21 @@ export default function Vagas() {
                   <p className="label">Portais de {countryLabel(country)} ({selected.length} selecionado(s))</p>
                   <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-lg border border-gray-100 p-3 dark:border-gray-800">
                     {countryPortals.map((portal) => {
-                      const implemented = portal.status === 'implemented';
+                      const searchable = isSearchable(portal);
+                      const blockedReason = portal.requiresOAuth
+                        ? 'requer autenticação OAuth'
+                        : portal.requiresJs
+                          ? 'requer navegador (JS)'
+                          : portal.requiresKey && !portal.keyConfigured
+                            ? 'requer chave de API em Configurações'
+                            : null;
                       return (
-                        <label key={portal.id} className={`flex items-center gap-2 text-sm ${implemented ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400'}`} title={implemented ? portal.name : `${portal.name} - em breve`}>
-                          <input type="checkbox" className="h-4 w-4 accent-indigo-500" disabled={!implemented} checked={selected.includes(portal.id)} onChange={() => togglePortal(portal.id)} />
+                        <label key={portal.id} className={`flex items-center gap-2 text-sm ${searchable ? 'text-gray-700 dark:text-gray-200' : 'text-gray-400'}`} title={searchable ? portal.name : `${portal.name} — ${blockedReason ?? 'em breve'}`}>
+                          <input type="checkbox" className="h-4 w-4 accent-indigo-500" disabled={!searchable} checked={selected.includes(portal.id)} onChange={() => togglePortal(portal.id)} />
                           {portal.name}
-                          {!implemented && <span className="text-xs italic text-gray-400">em breve</span>}
-                          {implemented && <span className="text-xs text-emerald-600">funcional</span>}
+                          {!searchable && blockedReason && <span className="text-xs italic text-gray-400">{blockedReason}</span>}
+                          {!searchable && !blockedReason && <span className="text-xs italic text-gray-400">em breve</span>}
+                          {searchable && <span className="text-xs text-emerald-600">funcional</span>}
                         </label>
                       );
                     })}

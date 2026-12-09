@@ -57,16 +57,28 @@ test('catálogo: ids únicos e sem duplicata', () => {
 });
 
 test('catálogo: implementados têm caminho real (scraper ou provider HTTP)', () => {
-  const implemented = implementedPortals().map((p) => p.id).sort();
-  assert.deepEqual(
-    implemented,
-    ['ashby', 'catho', 'dice', 'glassdoor', 'greenhouse', 'gupy', 'himalayas', 'hired', 'indeed', 'lever', 'monster', 'remoteok', 'stepstone', 'wellfound', 'workable']
-  );
   for (const portal of PORTALS) {
     if (portal.id === 'linkedin') continue; // Fluxo A: LinkedInAdapter, fora do registry
-    if (implemented.includes(portal.id)) continue;
-    assert.equal(portal.status, 'stub', `${portal.id} deveria ser stub`);
-    assert.equal(portal.supportsSearch, false, `${portal.id} (stub) não deveria suportar busca`);
+    if (portal.status !== 'implemented') {
+      assert.equal(portal.supportsSearch, false, `${portal.id} (stub) não deveria suportar busca`);
+      continue;
+    }
+    assert.ok(
+      typeof portal.provider === 'string' && portal.provider.length > 0 ? true : ['indeed', 'gupy'].includes(portal.id),
+      `${portal.id} implementado sem provider nem scraper`
+    );
+    assert.equal(portal.supportsSearch, true, `${portal.id} implementado deveria suportar busca`);
+  }
+  // Portais pedidos nesta etapa existem com o campo esperado.
+  const implemented = implementedPortals().map((p) => p.id);
+  for (const id of ['smartrecruiters', 'recruitee', 'personio', 'workday', 'icims', 'teamtailor', 'breezy']) {
+    assert.ok(implemented.includes(id), `ATS ${id} deveria estar implementado`);
+  }
+  for (const id of ['remotive', 'jobicy', 'arbeitnow', 'wwr', 'workingnomads', 'fourdayweek', 'themuse', 'builtin']) {
+    assert.ok(implemented.includes(id), `portal ${id} deveria estar implementado`);
+  }
+  for (const id of ['adzuna', 'reed', 'usajobs', 'findwork', 'jooble']) {
+    assert.ok(implemented.includes(id), `portal com chave ${id} deveria estar implementado`);
   }
 });
 

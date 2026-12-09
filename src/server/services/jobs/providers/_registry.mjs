@@ -19,28 +19,40 @@ const PROVIDERS_DIR = path.dirname(fileURLToPath(import.meta.url));
 /** @type {Map<string, object>} */
 let providersById = null;
 
-/** Carrega (uma vez) todos os providers da pasta. */
+/** Carrega (uma vez) todos os providers da pasta e da subpasta ats/. */
 export async function loadProviders() {
   if (providersById) return providersById;
   providersById = new Map();
-  let files;
-  try {
-    files = readdirSync(PROVIDERS_DIR).filter((file) => file.endsWith('.mjs') && !file.startsWith('_')).sort();
-  } catch {
-    return providersById;
-  }
-  for (const file of files) {
+  const dirs = [PROVIDERS_DIR, path.join(PROVIDERS_DIR, 'ats')];
+  for (const dir of dirs) {
+    let files;
     try {
-      const mod = await import(pathToFileURL(path.join(PROVIDERS_DIR, file)).href);
-      const provider = mod.default;
-      if (provider?.id && typeof provider.fetch === 'function') {
-        providersById.set(provider.id, provider);
-      }
+      files = readdirSync(dir).filter((file) => file.endsWith('.mjs') && !file.startsWith('_')).sort();
     } catch {
-      // Provider quebrado não derruba o registro: os demais seguem.
+      continue;
+    }
+    for (const file of files) {
+      try {
+        const mod = await import(pathToFileURL(path.join(dir, file)).href);
+        const provider = mod.default;
+        if (provider?.id && typeof provider.fetch === 'function') {
+          providersById.set(provider.id, provider);
+        }
+      } catch {
+        // Provider quebrado não derruba o registro: os demais seguem.
+      }
     }
   }
   return providersById;
+}
+
+/** Ids dos providers que exigem chave de API (config.portalApiKeys). */
+export function providersRequiringKey() {
+  const ids = [];
+  for (const [id, provider] of allProviders()) {
+    if (provider.requiresKey) ids.push(id);
+  }
+  return ids;
 }
 
 /** Provider por id (ou null). */

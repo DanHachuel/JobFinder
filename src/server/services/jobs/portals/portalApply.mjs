@@ -60,7 +60,10 @@ export async function searchPortal(ctx, { portalId, country = 'BR', query, locat
         `Para buscar no ${portal.name}, informe a empresa ou a URL do board na busca (ex.: https://boards.greenhouse.io/stripe).`
       );
     }
-    const providerResult = await resolved.provider.fetch(resolved.entry, { country });
+    // Providers de portal público (não-ATS) buscam pelas palavras-chave:
+    // o campo `query` (cargo) vira o termo de busca do provider.
+    const entry = resolved.entry.company ? resolved.entry : { ...resolved.entry, company: query };
+    const providerResult = await resolved.provider.fetch(entry, { country, config: ctx.config, location });
     const raw = Array.isArray(providerResult) ? providerResult : providerResult?.jobs ?? [];
     const resume = ctx.store.read('resume.json', null);
     // Match via API de IA em lotes de 5 (paralelo) — busca completa em segundos.

@@ -6,6 +6,24 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.47] - 2026-12-09
+
+**Feat(Portals): Implementação de todos os ATSs restantes e expansão massiva de portais via API HTTP.**
+
+### Added
+
+- **7 ATSs novos** (`providers/ats/`, todos sem Playwright): **SmartRecruiters** (API pública de postings — confirmada HTTP 200), **Recruitee**, **Breezy HR**, **Teamtailor**, **Personio** (parse HTML SSR), **iCIMS** (POST HTTP) e **Workday** (API CXS pública). Busca por empresa/board; candidatura devolve `needs_intervention` com o link — nenhum ATS expõe endpoint público de submissição e nada é fingido.
+- **8 portais públicos novos** via API/HTTP real: **Remotive**, **Jobicy**, **Arbeitnow**, **We Work Remotely** (RSS), **Working Nomads**, **4 Day Week**, **The Muse** e **BuiltIn** (extração do `__NEXT_DATA__`) — todos confirmados por probing real (HTTP 200 com JSON/RSS/HTML SSR).
+- **5 portais com chave de API** (chave em `config.portalApiKeys`; sem chave o portal fica bloqueado na UI): **Adzuna**, **Reed** (Basic), **USAJobs**, **FindWork**, **Jooble** (POST). Sem chave, o provider devolve `requiresKey` — nunca erro.
+- **Portais com restrição declarada** (busca indisponível, sem Playwright): ZipRecruiter, Google Jobs, SimplyHired, CareerBuilder (`requiresJs`) e Upwork (`requiresOAuth`).
+- **UI**: a lista de portais mostra o motivo do bloqueio ("requer navegador (JS)", "requer autenticação OAuth", "requer chave de API em Configurações") e só deixa selecionar o que é realmente buscável; portais com chave ganharam `keyConfigured` no `GET /api/jobs/portals`.
+
+### Changed
+
+- **Registry**: 83 portais (37 implementados, todos com campo `provider` quando o caminho é HTTP); `listPortals()` expõe `requiresJs`/`requiresOAuth`/`requiresKey`. CareerJet fica `stub requiresKey` — o endpoint de afiliados não respondeu no formato documentado neste ambiente (nada inventado).
+- **Busca nos portais públicos**: passa as palavras-chave da busca para o provider (não exige mais empresa — só os ATSs usam esse formato).
+- **Guard de hosts** (`_http.mjs`): allowlist por sufixo de domínio — boards em `{slug}.host` (breezy.hr, recruitee.com, teamtailor.com) são aceitos sem abrir SSRF; hosts privados continuam bloqueados.
+
 ## [0.1.46] - 2026-12-09
 
 **Fix(UI): Remove redundância do LinkedIn na aba de Portais Externos.**

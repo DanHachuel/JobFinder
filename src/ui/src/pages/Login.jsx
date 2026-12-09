@@ -60,10 +60,24 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(email.trim(), password);
-      navigate(from, { replace: true });
-    } catch (err) {
-      setError(err.message || 'Não foi possível entrar. Verifique o e-mail e a senha.');
+      // Retry simples: se o servidor acabou de subir (ou caiu e voltou), a
+      // primeira tentativa pode pegar a conexão ainda não estabelecida.
+      let lastErr;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await login(email.trim(), password);
+          navigate(from, { replace: true });
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (err?.status !== 0 || attempt === 1) break; // só re-tenta falha de rede
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
+      }
+      setError(
+        lastErr?.message ||
+          'Não foi possível entrar. Verifique o e-mail e a senha.'
+      );
     } finally {
       setLoading(false);
     }

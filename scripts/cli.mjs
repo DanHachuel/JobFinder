@@ -720,8 +720,34 @@ export async function killPreviousInstances(home, port) {
     // 1s para o SO liberar arquivos e portas — sem isso o bind pode falhar.
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
+
+  // ESPERA DETERMINÍSTICA (0.1.41): o dono da porta pode levar alguns
+  // segundos para soltar o socket (Windows), e subir o servidor antes disso
+  // resulta em EADDRINUSE -> "servidor encerrou (code 1)" na cara do usuário.
+  // Em vez de um sleep fixo, polling até a porta ficar realmente livre.
+  const freeNow = await waitPortFree(port, 8000);
+  if (!freeNow) {
+    const still = pidOfPort(port) ?? 'desconhecido';
+    console.error(
+      `[jobfinder] a porta ${port} continua ocupada (pid ${still}). ` +
+        'Feche o JobFinder anterior (ou use "jobfinder kill") e tente novamente.'
+    );
+    process.exitCode = 1;
+  }
+
   clearPidLock(home);
   return killed;
+}
+
+/** Polling até a porta ficar sem listener (retorna true quando livre). */
+async function waitPortFree(port, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const owner = pidOfPort(port);
+    if (!owner || owner === process.pid) return true;
+    if (Date.now() > deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
 }
 
 /* ------------------------------------------------------------------ *

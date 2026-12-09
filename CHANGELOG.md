@@ -6,6 +6,23 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.42] - 2026-12-09
+
+**Fix(Critical): Previne crash no servidor (code 1) e melhora a resiliência da autenticação no frontend.**
+
+### Fixed
+
+- **Crash silencioso do servidor (`[jobfinder] servidor encerrou (code 1)`)**: novo `src/server/boot-guard.mjs`, importado como **primeiro módulo** do servidor (`index.mjs`) e do worker (`worker.mjs`). Antes os handlers de crash eram instalados dentro de `start()` — ou seja, **depois** de todos os imports: uma falha de módulo (arquivo ausente no runtime, `MODULE_NOT_FOUND`, sintaxe) matava o processo sem uma única linha de diagnóstico. Agora qualquer `uncaughtException` grava a **stack completa** em `<home>/server-error.log` (escrita **síncrona**, que não se perde quando o processo morre em seguida) e no terminal; o worker usa `worker-error.log`.
+- **`unhandledRejection` não derruba mais o servidor**: desde o Node 15 uma promise solta encerra o processo com exit 1 — era a morte silenciosa "logo após o banner". Agora é registrada com stack e o servidor **continua no ar**.
+- **Porta presa por processo zumbi**: `killPreviousInstances` (cli.mjs) passou a fazer **polling até a porta ficar realmente livre** (até 8 s) antes de subir o novo servidor. Antes um `sleep(1s)` fixo corria o risco de iniciar o bind sobre o socket ainda preso → `EADDRINUSE` → `code 1`. Se a porta continuar ocupada, o launcher avisa qual PID a segura, em vez de morrer calado.
+- **Inicialização de estado não mata o boot**: `createContext`/`createApp` estão em `try/catch` com stack completa; o `JsonStore` já degrada JSON corrompido para backup + arquivo limpo, então um `applications.json`/`worker-state.json` corrompido ou travado (EPERM/EBUSY do Windows) **não impede o servidor de subir** (validado: HTTP 200 com o arquivo corrompido).
+- **"Failed to fetch" na tela de login**: o cliente de API (`lib/api.js`) converte falha de rede em `ApiError` com mensagem de produto — *"Conexão com o servidor perdida. Verifique se o terminal do JobFinder está rodando e tente novamente."* — e a tela de login faz **um retry simples** em falhas de rede antes de mostrar o erro.
+
+### Added
+
+- **`scripts/manual-tests/fase10-crash-resilience.mjs`** (14 verificações): crash injetado com stack no arquivo e no terminal, JSON corrompido/travado (EPERM) sem derrubar o servidor, `unhandledRejection` sem morte, worker com crash registrado em `worker-error.log` com o servidor pai vivo, e o contrato da mensagem amigável na UI.
+- **Diagnóstico de causa-raiz (este ciclo)**: o `code 1` reproduzido em laboratório vinha de (a) falha durante o carregamento de módulos — coberta pelo boot-guard — e (b) corrida de porta com instância zumbi — coberta pelo `waitPortFree`. O Playwright já era 100% lazy (import dinâmico; verificado: nenhum import estático em `src/server`), então não havia launch de navegador no boot.
+
 ## [0.1.41] - 2026-12-08
 
 **Feat(Portals): Implementação de providers para ATSs (Greenhouse, Lever, Ashby) e portais via HTTP (sem Playwright).**

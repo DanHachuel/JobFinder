@@ -1,13 +1,21 @@
 /**
  * JobFinder — API client.
  * One thin wrapper around fetch for the local REST API.
+ *
+ * Rede caindo (servidor fechado, terminal fechado, app caindo) NÃO pode
+ * aparecer na tela como "Failed to fetch" — mensagem seca de fetch. Toda
+ * falha de conexão vira um ApiError com texto de produto (0.1.41).
  */
-
 const BASE = '/api';
+
+/** Mensagem exibida quando o servidor local não responde. */
+export const SERVER_UNAVAILABLE_MESSAGE =
+  'Conexão com o servidor perdida. Verifique se o terminal do JobFinder está rodando e tente novamente.';
 
 export class ApiError extends Error {
   constructor(message, status, payload) {
     super(message);
+    this.name = 'ApiError';
     this.status = status;
     this.payload = payload;
   }
@@ -35,7 +43,13 @@ async function request(method, path, { body, raw, query, headers, signal } = {})
     }
   }
 
-  const res = await fetch(url, init);
+  let res;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    // TypeError "Failed to fetch": servidor fora do ar, DNS, CORS, offline.
+    throw new ApiError(SERVER_UNAVAILABLE_MESSAGE, 0, { code: 'server_unavailable' });
+  }
   const contentType = res.headers.get('content-type') ?? '';
   const data = contentType.includes('application/json') ? await res.json().catch(() => null) : await res.text().catch(() => null);
 

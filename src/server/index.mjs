@@ -36,59 +36,29 @@ let activeLogger = null;
 let resilienceInstalled = false;
 
 /**
- * Process resilience — installed before anything else can fail.
+ * Process resilience.
  *
- * The server keeps the Node event loop open through its listening socket
- * for as long as it runs. What can still kill the process *silently*
- * (terminal returns to the prompt, no visible reason):
+ * Desde a 0.1.41 os handlers de crash vivem em `boot-guard.mjs`, importado
+ *como PRIMEIRO módulo deste entrypoint — assim uma falha durante o
+ * carregamento dos imports (MODULE_NOT_FOUND, sintaxe) também é capturada,
+ * o que não acontecia quando os handlers eram instalados dentro de start().
  *
- *  1. unhandledRejection — since Node 15 an unhandled promise rejection
- *     terminates the process immediately (exit 1). Any floating promise
- *     (services, workers, storage) rejecting on the user's machine would
- *     therefore take the whole app down right after the startup banner.
- *  2. EPIPE on stdio — when the shell/pipe behind the inherited
- *     stdout/stderr disappears (Windows terminals, MobaXterm, output
- *     redirection), the next console.log throws an unhandled 'error'
- *     event on process.stdout and the process dies without a message.
- *  3. uncaughtException — must never be swallowed silently; log it and
- *     exit loudly instead of vanishing without a trace.
+ * O que o guard garante:
+ *   - unhandledRejection: registrada com stack, processo CONTINUA VIVO
+ *     (Node >= 15 mataria o servidor por uma promise solta qualquer)
+ *   - uncaughtException : stack completa no terminal + server-error.log
+ *     (escrita SINCRONA, que não se perde quando o processo morre em seguida)
+ *   - EPIPE em stdio    : ignorado (terminal hostil não derruba o app)
+ *
+ * Aqui só ligamos o logger ativo ao guard (quando existir) para que a
+ * falha também entre no jobfinder.log.
  */
 function installProcessResilience() {
   if (resilienceInstalled) return;
   resilienceInstalled = true;
-
-  // Keep the process alive after a stray async failure instead of dying
-  // silently right after startup.
-  process.on('unhandledRejection', (reason) => {
-    const message = reason instanceof Error ? `${reason.message}` : String(reason);
-    activeLogger?.error('startup', 'unhandled promise rejection ignored', {
-      message,
-      stack: reason instanceof Error ? reason.stack : undefined,
-    });
-    console.error(`[jobfinder] unhandled promise rejection ignored: ${message}`);
-  });
-
-  process.on('uncaughtException', (err) => {
-    // Expor SEMPRE a stack completa: "servidor encerrou com code 1" sozinho
-    // não diagnostica nada (forense 0.1.31). O stack vai para o log do
-    // jobfinder.log E para o terminal.
-    activeLogger?.error('startup', 'uncaught exception — shutting down', {
-      message: err?.message,
-      stack: err?.stack,
-    });
-    console.error('[jobfinder] uncaught exception — stack completa:');
-    console.error(err?.stack ?? err?.message ?? String(err));
-    process.exit(1);
-  });
-
-  // A closed/broken stdout (EPIPE) must not kill the server: the server
-  // keeps running headless and stays reachable at http://127.0.0.1:PORT.
-  for (const stream of [process.stdout, process.stderr]) {
-    stream?.on?.('error', (err) => {
-      if (err?.code === 'EPIPE') return;
-      activeLogger?.error('startup', 'stdio error', { code: err?.code, message: err?.message });
-    });
-  }
+  // O guard já instalou os handlers; esta função existe para manter o ponto
+  // único de ativação e permitir que o logger seja ligado depois.
+  if (activeLogger) activeLogger.info('startup', 'boot guard ativo (crash log em server-error.log)');
 }
 
 /**

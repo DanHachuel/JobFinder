@@ -176,6 +176,7 @@ export default function Vagas() {
       setResults(unique);
       const sourceError = (data.sources ?? []).find((s) => s.error)?.error;
       if (sourceError) toast.error(`Busca interrompida: ${sourceError}`);
+      if ((data.requiresJs ?? []).length > 0) toast.info(`${data.requiresJs.join(', ')}: portal carrega vagas só com JavaScript — restrição do site, tente outro portal.`);
       if (unique.length === 0 && !sourceError) toast.info('Nenhuma vaga encontrada nos portais selecionados.');
       else if ((data.skipped ?? []).length > 0) toast.info(`${data.skipped.length} portal(is) sem implementação foram ignorados.`);
     } catch (err) {
@@ -358,6 +359,9 @@ export default function Vagas() {
                   </div>
                   <p className="mt-1 text-xs text-gray-400">
                     Indeed e Gupy estão funcionais. Os demais portais do país já estão mapeados e chegam em breve.
+                  </p>
+                  <p className="mt-1 text-xs text-gray-400">
+                    ATSs (Greenhouse, Lever, Ashby, Workable) buscam por empresa: informe o nome ou a URL do board na busca (ex.: <span className="font-medium">stripe</span>).
                   </p>
                   <p className="mt-1 text-xs text-gray-400">
                     O match de cada vaga é calculado pela IA configurada em Configurações (API Key da OpenAI).

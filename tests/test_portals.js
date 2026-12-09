@@ -56,19 +56,21 @@ test('catálogo: ids únicos e sem duplicata', () => {
   assert.equal(new Set(ids).size, ids.length);
 });
 
-test('catálogo: apenas Indeed e Gupy implementados (POC; LinkedIn é Fluxo A, fora do registry)', () => {
+test('catálogo: implementados têm caminho real (scraper ou provider HTTP)', () => {
   const implemented = implementedPortals().map((p) => p.id).sort();
-  assert.deepEqual(implemented, ['gupy', 'indeed']);
+  assert.deepEqual(
+    implemented,
+    ['ashby', 'catho', 'dice', 'glassdoor', 'greenhouse', 'gupy', 'himalayas', 'hired', 'indeed', 'lever', 'monster', 'remoteok', 'stepstone', 'wellfound', 'workable']
+  );
   for (const portal of PORTALS) {
-    if (!['indeed', 'gupy'].includes(portal.id)) {
-      // O LinkedIn é o Fluxo A: implementado no LinkedInAdapter, fora do POC.
-      if (portal.id === 'linkedin') continue;
-      assert.equal(portal.status, 'stub', `${portal.id} deveria ser stub`);
-    }
+    if (portal.id === 'linkedin') continue; // Fluxo A: LinkedInAdapter, fora do registry
+    if (implemented.includes(portal.id)) continue;
+    assert.equal(portal.status, 'stub', `${portal.id} deveria ser stub`);
+    assert.equal(portal.supportsSearch, false, `${portal.id} (stub) não deveria suportar busca`);
   }
 });
 
-test('catálogo: ATSs e portais globais cobrem todos os países (countries "*", stub)', () => {
+test('catálogo: ATSs e portais globais cobrem todos os países (countries "*")', () => {
   for (const id of [
     'greenhouse', 'lever', 'ashby', 'workday', 'workable', 'smartrecruiters',
     'hired', 'himalayas', 'remoteok', 'glassdoor', 'monster', 'dice', 'wellfound',
@@ -77,7 +79,6 @@ test('catálogo: ATSs e portais globais cobrem todos os países (countries "*", 
     assert.ok(portal, `portal ausente no registro: ${id}`);
     assert.equal(portal.region, 'global', `${id} deveria ser global`);
     assert.ok(portal.countries.includes('*'), `${id} deveria cobrir todos os países`);
-    assert.equal(portal.status, 'stub', `${id} deveria ser stub`);
   }
 });
 

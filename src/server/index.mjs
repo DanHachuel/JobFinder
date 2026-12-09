@@ -10,6 +10,10 @@
  *   JOBFINDER_HOST       bind address (default 127.0.0.1, or config.json "host")
  
  */
+// PRIMEIRO import do processo: registra os handlers de crash ANTES de
+// qualquer outro módulo carregar (uma falha de import mataria o servidor
+// durante o carregamento, sem diagnóstico nenhum — o "code 1" silencioso).
+import './boot-guard.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -122,11 +126,46 @@ export async function start() {
   installProcessResilience();
 
   const dataDir = resolveDataDir();
-  const context = createContext(dataDir);
+
+  // Inicialização de estado NUNCA deve matar o servidor: um JSON corrompido
+  // ou travado pelo Windows (EPERM/EBUSY) é tratado pelo próprio store
+  // (backup + arquivo limpo). Se ainda assim algo falhar, a stack completa
+  // vai para server-error.log e o terminal — e o servidor insiste em subir
+  // com um contexto mínimo para a UI responder (o diagnóstico fica visível).
+  let context;
+  try {
+    context = createContext(dataDir);
+  } catch (err) {
+    activeLogger?.error('startup', 'falha ao inicializar o estado', {
+      message: err?.message,
+      stack: err?.stack,
+    });
+    console.error('[jobfinder] falha ao inicializar o estado — stack completa:');
+    console.error(err?.stack ?? err?.message ?? String(err));
+    try {
+      fs.appendFileSync(
+        path.join(dataDir, 'server-error.log'),
+        `${new Date().toISOString()} createContext falhou: ${err?.message}\n${err?.stack}\n`,
+        'utf8'
+      );
+    } catch {
+      /* disco indisponível: o terminal já tem a stack */
+    }
+    // Sem estado não há API: falha alto e explícita (não "some").
+    process.exit(1);
+  }
   const { store, logger, config, auth } = context;
   activeLogger = logger;
 
-  const app = await createApp(context);
+  let app;
+  try {
+    app = await createApp(context);
+  } catch (err) {
+    logger.error('startup', 'falha ao montar a aplicacao', { message: err?.message, stack: err?.stack });
+    console.error('[jobfinder] falha ao montar a aplicacao — stack completa:');
+    console.error(err?.stack ?? err?.message ?? String(err));
+    process.exit(1);
+  }
 
   const port = Number(process.env.JOBFINDER_PORT) || Number(config.port) || 4040;
   const host = process.env.JOBFINDER_HOST || config.host || '127.0.0.1';

@@ -40,6 +40,9 @@
  * (async fs everywhere), and no unhandled error can kill this process
  * silently (runtime-guard).
  */
+// PRIMEIRO import: crash guard com stack completa em worker-error.log. Uma
+// falha de import no worker não pode mais derrubar o processo pai no escuro.
+import './boot-guard.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';

@@ -18,6 +18,15 @@ import { matchJobWithLLM, answerOpenQuestion } from './portalMatch.mjs';
 import { applicationsQuota } from '../easyApply.mjs';
 import { HttpError } from '../../../middleware/errors.mjs';
 import { countToday } from '../../../middleware/rateLimiter.mjs';
+import { loadProviders, providerById, resolveProviderEntry } from '../providers/_registry.mjs';
+
+/** Providers (HTTP/API) carregados uma vez por processo. */
+let providersLoaded = false;
+async function ensureProviders() {
+  if (providersLoaded) return;
+  await loadProviders();
+  providersLoaded = true;
+}
 
 /** Cria o scraper de um portal (apenas os implementados). */
 export function createScraper(portalId, country) {
@@ -27,8 +36,9 @@ export function createScraper(portalId, country) {
 }
 
 /**
- * Busca vagas em um portal e marca cada uma com o LLM configurado
- * (fallback: matcher local).
+ * Busca vagas em um portal e marca cada uma com o LLM configurado.
+ * Caminhos: provider HTTP/API (novos portais e ATSs — sem Playwright) ou
+ * scraper Playwright (Indeed/Gupy).
  */
 export async function searchPortal(ctx, { portalId, country = 'BR', query, location = '' }) {
   const portal = getPortal(portalId);
@@ -36,8 +46,40 @@ export async function searchPortal(ctx, { portalId, country = 'BR', query, locat
     throw new HttpError(404, 'not_found', `Portal "${portalId}" não encontrado no catálogo.`);
   }
   if (portal.status !== 'implemented' || !portal.supportsSearch) {
-    throw new HttpError(501, 'not_implemented', `Portal "${portal.name}" ainda não implementado (prova de conceito: Indeed e Gupy).`);
+    throw new HttpError(501, 'not_implemented', `Portal "${portal.name}" ainda não implementado.`);
   }
+  await ensureProviders();
+
+  // ---- Caminho provider (HTTP/API): ATSs e portais com provider ----------
+  if (portal.provider && providerById(portal.provider)) {
+    const resolved = resolveProviderEntry({ providerId: portal.provider, portalId, query, country, location, entryUrl: portal.entryUrl });
+    if (!resolved) {
+      throw new HttpError(
+        400,
+        'company_required',
+        `Para buscar no ${portal.name}, informe a empresa ou a URL do board na busca (ex.: https://boards.greenhouse.io/stripe).`
+      );
+    }
+    const providerResult = await resolved.provider.fetch(resolved.entry, { country });
+    const raw = Array.isArray(providerResult) ? providerResult : providerResult?.jobs ?? [];
+    const resume = ctx.store.read('resume.json', null);
+    const jobs = [];
+    for (const job of raw.slice(0, 12)) {
+      const match = await matchJobWithLLM(ctx, resume, job);
+      jobs.push({ ...job, portal: portalId, sourceName: portal.name, ...match });
+    }
+    jobs.sort((a, b) => b.matchScore - a.matchScore);
+    ctx.logger?.info('jobs:portals', 'busca via provider', { portal: portalId, provider: portal.provider, found: jobs.length });
+    return {
+      portal: portalId,
+      jobs,
+      mode: `provider:${portal.provider}`,
+      searchUrl: resolved.entry.url,
+      requiresJs: Array.isArray(providerResult) ? false : Boolean(providerResult?.requiresJs),
+    };
+  }
+
+  // ---- Caminho scraper (Indeed/Gupy — Playwright) ------------------------
   const scraper = createScraper(portalId, country);
   const { jobs: raw, error, searchUrl } = await scraper.searchJobs({ ...ctx, ctx, query, location });
   const resume = ctx.store.read('resume.json', null);
@@ -72,6 +114,7 @@ export async function searchPortals(ctx, filters = {}) {
   const jobs = [];
   const sources = [];
   const skipped = [];
+  const requiresJs = [];
   for (const id of requested) {
     const portal = getPortal(id);
     if (!portal || portal.status !== 'implemented' || !portal.supportsSearch) {
@@ -83,6 +126,8 @@ export async function searchPortals(ctx, filters = {}) {
       // `source` é do match (llm/local): a origem do portal vai em `portal`.
       jobs.push(...result.jobs.map((job) => ({ ...job, portal: id, sourceName: portal.name })));
       sources.push({ id, name: portal.name, count: result.jobs.length, searchUrl: result.searchUrl ?? null, scrapingError: result.scrapingError ?? null });
+      // Portal cujo HTML não traz vagas servidor-side (SPA/anti-bot): sinaliza.
+      if (result.requiresJs) requiresJs.push(id);
     } catch (err) {
       // Falha do portal (scraper ou match) é reportada por fonte — a busca
       // segue nos demais. `code` permite à UI distinguir erro de config.
@@ -90,7 +135,7 @@ export async function searchPortals(ctx, filters = {}) {
     }
   }
   jobs.sort((a, b) => b.matchScore - a.matchScore);
-  return { jobs, sources, skipped };
+  return { jobs, sources, skipped, requiresJs };
 }
 
 /**
@@ -124,6 +169,22 @@ export async function applyToPortal(ctx, input) {
       'app'
     );
     return { application: record, quota };
+  }
+
+  // ---- Caminho provider (HTTP/API): candidatura sem Playwright -----------
+  // Sem endpoint público de submissão, o provider devolve needs_intervention
+  // com o link de apply — nada de fingir envio nem abrir navegador.
+  await ensureProviders();
+  if (portal.provider && providerById(portal.provider)) {
+    const outcome = providerById(portal.provider).apply({ url: job.url ?? '', company: job.company ?? '' }, job) ?? {};
+    const status = outcome.status ?? 'needs_intervention';
+    const record = await store.create(
+      'applications.json',
+      { ...base, status, appliedAt: new Date().toISOString(), report: { notes: outcome.notes ?? `Candidatura no ${portal.name} requer o site da empresa.`, url: outcome.url ?? job.url } },
+      'app'
+    );
+    logger?.info('jobs:portals', `candidatura via provider: ${status}`, { portal: portalId, provider: portal.provider, status });
+    return { application: record, report: { notes: outcome.notes ?? '' } };
   }
 
   const scraper = createScraper(portalId, input?.country);

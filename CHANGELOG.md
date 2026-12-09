@@ -6,6 +6,22 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.41] - 2026-12-08
+
+**Feat(Portals): Implementação de providers para ATSs (Greenhouse, Lever, Ashby) e portais via HTTP (sem Playwright).**
+
+### Added
+
+- **Camada de providers** (`src/server/services/jobs/providers/`, adaptação do padrão `career-ops`): carregamento dinâmico (`_registry.mjs`), helper HTTP com allowlist de host/timeout/teto de bytes (`_http.mjs`) e parsing defensivo (envelope inesperado = erro claro, nunca "zero vagas"). **Regra de ouro: NENHUM Playwright para portais/ATSs — só HTTP/API** (Playwright continua exclusivo do LinkedIn).
+- **Providers com API pública real**: **Greenhouse** (`boards-api.greenhouse.io/v1/boards/{token}/jobs`), **Lever** (`api.lever.co/v0/postings/{company}`), **Ashby** (`api.ashbyhq.com/posting-api/job-board/{slug}`), **Workable** (`apply.workable.com/api/v1/widget/accounts/{slug}`) e **RemoteOK** (`remoteok.com/api`). Buscam por empresa: o usuário informa o nome/URL do board na busca.
+- **Provider genérico HTTP** (`generic-http`): GET + parse de JSON-LD (`schema.org/JobPosting`) e heurística de links para portais sem API (Glassdoor, Monster, Wellfound, Hired, Dice, Catho, Stepstone, Himalayas). Quando o site carrega vagas só com JavaScript/anti-bot, a busca devolve `requiresJs` — a UI avisa a limitação em vez de fingir resultado.
+- **Novos testes** `tests/test_providers.js` (13 verificações): servidor fixture local prova o contrato HTTP real de cada API (normalização, erro em envelope inesperado, requires_js, bloqueio de host privado/SSRF, `needs_intervention`).
+
+### Changed
+
+- **`PortalsRegistry`**: 15 portais agora `implemented` (os 5 providers acima + os 8 genéricos + Indeed/Gupy), todos com o campo `provider` declarado. SmartRecruiters e Workday seguem `stub` (sem API pública confirmada).
+- **Busca e candidatura nos portais com provider**: a busca vai pelo HTTP do provider; a candidatura devolve `needs_intervention` com o link de apply — os ATSs não expõem endpoint público de submissição e nada é fingido.
+
 ## [0.1.40] - 2026-12-08
 
 **Feat(UI): Substituição do campo de localização por dropdown de países na busca do LinkedIn.**

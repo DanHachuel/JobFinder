@@ -7,9 +7,15 @@
  * um portal aqui é o suficiente para ele aparecer na tela.
  *
  * status:
- *   'implemented' — scraper real (Playwright): busca + candidatura assistida
+ *   'implemented' — busca real disponível:
+ *       a) scraper Playwright (Indeed/Gupy — LinkedInAdapter nunca mora aqui);
+ *       b) provider HTTP/API (providers/*.mjs — ATSs e portais; regra de
+ *          ouro 0.1.41: NENHUM Playwright fora do LinkedIn).
  *   'stub'        — mapeado no catálogo; implementação é TODO
- *                   (prova de conceito desta fase: Indeed + Gupy)
+ *
+ * provider: id do provider em services/jobs/providers/ que atende o portal
+ * (caminho HTTP). AUSENTE = scraper Playwright (Indeed/Gupy).
+ * Para ATSs, a busca recebe a EMPRESA/URL do board no campo da busca.
  *
  * O LinkedIn NÃO mora aqui: é o Fluxo A (LinkedInAdapter, Easy Apply
  * nativo, sessão por cookies do canal) — separação explícita.
@@ -118,11 +124,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://boards.greenhouse.io',
     searchUrlPattern: 'https://boards.greenhouse.io/{query}?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (ATS; board público por empresa em boards.greenhouse.io).',
+    notes: 'Busca via API pública (provider HTTP, sem Playwright): informe a empresa/URL do board na busca. Candidatura exige o site da empresa (needs_intervention).',
+    provider: 'greenhouse',
   },
   {
     id: 'lever',
@@ -132,11 +139,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://jobs.lever.co',
     searchUrlPattern: 'https://jobs.lever.co/{query}?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (ATS; board público por empresa em jobs.lever.co).',
+    notes: 'Busca via API pública (provider HTTP, sem Playwright): informe a empresa/URL do board na busca. Candidatura exige o site da empresa (needs_intervention).',
+    provider: 'lever',
   },
   {
     id: 'ashby',
@@ -146,11 +154,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://jobs.ashbyhq.com',
     searchUrlPattern: 'https://jobs.ashbyhq.com/{query}?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (ATS; board público por empresa em jobs.ashbyhq.com).',
+    notes: 'Busca via API pública (provider HTTP, sem Playwright): informe a empresa/URL do board na busca. Candidatura exige o site da empresa (needs_intervention).',
+    provider: 'ashby',
   },
   {
     id: 'workday',
@@ -174,11 +183,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://jobs.workable.com',
     searchUrlPattern: 'https://jobs.workable.com/search?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (ATS; board por empresa).',
+    notes: 'Busca via widget API pública (provider HTTP, sem Playwright): informe a empresa/URL da conta na busca. Candidatura exige o site da empresa (needs_intervention).',
+    provider: 'workable',
   },
   {
     id: 'smartrecruiters',
@@ -204,11 +214,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://hired.com',
     searchUrlPattern: 'https://hired.com/jobs?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (tech; marketplace global).',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'himalayas',
@@ -218,11 +229,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://himalayas.app',
     searchUrlPattern: 'https://himalayas.app/jobs?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (remoto; vagas globais).',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'remoteok',
@@ -232,11 +244,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://remoteok.com',
     searchUrlPattern: 'https://remoteok.com/remote-jobs?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (remoto; vagas globais).',
+    notes: 'Busca via API pública JSON do RemoteOK (provider HTTP, sem Playwright). Candidatura exige o site da empresa (needs_intervention).',
+    provider: 'remoteok',
   },
 
   // ---- Canadá ------------------------------------------------------------
@@ -290,11 +303,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://wellfound.com',
     searchUrlPattern: 'https://wellfound.com/jobs?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (startups; ex-AngelList Talent).',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'eluta',
@@ -404,11 +418,12 @@ export const PORTALS = [
     countries: ['DE'],
     entryUrl: 'https://www.stepstone.de',
     searchUrlPattern: 'https://www.stepstone.de/jobs?q={query}&location={location}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'de-DE',
-    notes: 'TODO: scraper de busca + candidatura.',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'monster',
@@ -418,11 +433,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://www.monster.com',
     searchUrlPattern: 'https://www.monster.com/jobs/search?q={query}&where={location}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca + candidatura.',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'get-in-it',
@@ -532,11 +548,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://www.glassdoor.com',
     searchUrlPattern: 'https://www.glassdoor.com/Job/jobs.htm?sc.keyword={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca (proteção anti-bot forte — exige sessão).',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'robin-jobs',
@@ -662,11 +679,12 @@ export const PORTALS = [
     countries: ['*'],
     entryUrl: 'https://www.dice.com',
     searchUrlPattern: 'https://www.dice.com/jobs?q={query}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'en-US',
-    notes: 'TODO: scraper de busca de tecnologia (portal global de vagas tech).',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
 
   // ---- Suíça -------------------------------------------------------------
@@ -800,11 +818,12 @@ export const PORTALS = [
     countries: ['BR'],
     entryUrl: 'https://www.catho.com.br',
     searchUrlPattern: 'https://www.catho.com.br/vagas?q={query}&onde={location}',
-    status: 'stub',
-    supportsSearch: false,
+    status: 'implemented',
+    supportsSearch: true,
     supportsEasyApply: false,
     locale: 'pt-BR',
-    notes: 'TODO: scraper de busca + candidatura.',
+    notes: 'Busca via HTTP/parse do HTML público (provider, sem Playwright). Se o site exigir JS/anti-bot, a busca devolve vazio com requires_js. Candidatura exige o site (needs_intervention).',
+    provider: 'generic-http',
   },
   {
     id: 'nerdin',

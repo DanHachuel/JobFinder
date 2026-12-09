@@ -6,6 +6,20 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.39] - 2026-12-08
+
+**Fix(Jobs): Permite busca pública de vagas no LinkedIn sem exigir login (mantendo exigência apenas para Easy Apply).**
+
+### Changed
+
+- **Busca de vagas é ação PÚBLICA (guest)**: `searchJobs` (`services/jobs/jobSearch.mjs`) não exige mais conta do LinkedIn conectada. Sem canal, a busca roda anonimamente (Playwright sem cookies) na URL pública `https://www.linkedin.com/jobs/search?keywords=...` (`services/linkedin/guestSearch.mjs`); com canal conectado, continua usando a busca autenticada (mais dados, ex.: Easy Apply). A resposta passa a informar `mode: 'guest'` quando a busca é anônima.
+- **Nada é inventado na busca pública**: se o LinkedIn exigir autenticação (authwall), a busca falha com erro claro `503 guest_blocked` ("O LinkedIn pediu autenticação para esta busca pública. Conecte sua conta em Integrações...") — nunca devolve vagas fingidas; se a página pública não tiver resultados, devolve lista vazia.
+- **UI /vagas (aba LinkedIn)**: o aviso que exigia login para buscar foi substituído por "Busca pública: nenhuma conta é necessária para buscar vagas. Conecte o LinkedIn em Integrações apenas para se candidatar."; busca sem resultados mostra "Nenhuma vaga encontrada para esta busca."
+
+### Removed
+
+- **`simulated` das vagas do Voyager**: `extractJobs` (`services/linkedin/voyagerClient.mjs`) não carrega mais o campo `simulated` (resquício do modo extinto) em cada vaga.
+
 ## [0.1.38] - 2026-12-08
 
 **Feat(Jobs): Match via OpenAI, limpeza de testes obsoletos e finalização da UI de Vagas.**

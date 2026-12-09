@@ -4,9 +4,11 @@
  * O produto não tem mais modo de ensaio: nenhuma ação é fingida. Esta suíte
  * prova, por HTTP real e pelo que sobrou no disco:
  *
- *   1. SEM canal do LinkedIn conectado, toda ação responde 503
- *      `channel_required`: busca de pessoas, convites, candidaturas e
- *      busca de vagas — e NADA é gravado em connections/applications/posts.
+ *   1. SEM canal do LinkedIn conectado, as ações de automação respondem 503
+ *      `channel_required`: busca de pessoas, convites e candidaturas. A
+ *      BUSCA DE VAGAS é pública (0.1.39): devolve vagas guest sem login
+ *      (JOBFINDER_LINKEDIN_GUEST_MOCK=1 fixture determinística) — e NADA é
+ *      gravado em connections/applications/posts.
  *   2. Com um canal de cookies conectado (fake mas válido) as ações passam
  *      a ser REAIS: a busca de pessoas respeita o pacing do rate limiter e
  *      nunca devolve resultados inventados; o convite é tentado de verdade
@@ -123,7 +125,7 @@ async function call(method, endpoint, { body, raw, useCookie = true } = {}) {
 
 const server = spawn(process.execPath, ['src/server/index.mjs'], {
   cwd: process.cwd(),
-  env: { ...process.env, JOBFINDER_HOME: HOME, JOBFINDER_PORT: String(PORT), JOBFINDER_NO_WORKER: '1' },
+  env: { ...process.env, JOBFINDER_HOME: HOME, JOBFINDER_PORT: String(PORT), JOBFINDER_NO_WORKER: '1', JOBFINDER_LINKEDIN_GUEST_MOCK: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 server.stdout.on('data', () => {});
@@ -156,9 +158,13 @@ try {
   check('candidatura sem canal -> 503', application.status === 503, `status ${application.status} ${application.text.slice(0, 120)}`);
   check('código do erro é channel_required', application.json?.error?.code === 'channel_required');
 
-  const jobSearch = await call('POST', '/jobs/search', { body: { title: 'Pessoa Desenvolvedora Node', location: 'São Paulo' } });
-  check('busca de vagas sem canal -> 503', jobSearch.status === 503, `status ${jobSearch.status} ${jobSearch.text.slice(0, 120)}`);
-  check('código do erro é channel_required', jobSearch.json?.error?.code === 'channel_required');
+  // Busca de vagas é PÚBLICA (0.1.39): sem canal devolve vagas guest,
+  // sem exigir login (a fixture determinística só existe sob o mock de teste).
+  const jobSearch = await call('POST', '/jobs/search', { body: { title: 'Desenvolvedora Node', location: 'São Paulo' } });
+  check('busca de vagas sem canal -> 200 (guest público)', jobSearch.status === 200, `status ${jobSearch.status} ${jobSearch.text.slice(0, 120)}`);
+  check('resultado identifica a busca como guest', jobSearch.json?.mode === 'guest', String(jobSearch.json?.mode));
+  check('vagas guest têm identificação (nada inventado)', (jobSearch.json?.jobs ?? []).every((j) => j.title && j.company && j.url), `${(jobSearch.json?.jobs ?? []).length} vaga(s)`);
+  check('vagas sem currículo ficam com score 0 (sem fingir match)', (jobSearch.json?.jobs ?? []).every((j) => j.matchScore === 0), JSON.stringify((jobSearch.json?.jobs ?? []).map((j) => j.matchScore)));
 
   console.log('\n== 2. Nada foi gravado no data dir ==');
   check('connections.json continua vazio', readStore('connections.json').length === 0, `${readStore('connections.json').length} registro(s)`);

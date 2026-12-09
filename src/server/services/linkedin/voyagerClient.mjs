@@ -353,7 +353,6 @@ function extractJobs(data) {
       easyApply: 'applyMethod' in (entity ?? {}) ? entity.applyMethod?.value === 'EASY_APPLY' : null,
       url: entity?.navigationUrl ?? null,
       description: entity?.description?.text ?? entity?.jobDescription?.text ?? '',
-      simulated: false,
     });
   }
   return jobs;

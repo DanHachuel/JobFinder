@@ -139,6 +139,7 @@ export default function Vagas() {
     try {
       const data = await api.post('/jobs/linkedin/search', filters);
       setResults(data.jobs ?? []);
+      if ((data.jobs ?? []).length === 0) toast.info('Nenhuma vaga encontrada para esta busca.');
     } catch (err) {
       toast.error(`Busca falhou: ${err.message}`);
     } finally {
@@ -358,8 +359,8 @@ export default function Vagas() {
           {flow === 'linkedin' && (
             <p className="mt-2 text-xs text-gray-400">
               {linkedin?.connected
-                ? `Busca real no LinkedIn (canal ${linkedin.mode === 'official' ? 'API Oficial' : 'cookies'}).`
-                : 'Conecte o LinkedIn em Integrações para buscar vagas de verdade.'}
+                ? `Busca no LinkedIn (canal ${linkedin.mode === 'official' ? 'API Oficial' : 'cookies'}). Candidatar-se usa a conta conectada.`
+                : 'Busca pública: nenhuma conta é necessária para buscar vagas. Conecte o LinkedIn em Integrações apenas para se candidatar.'}
             </p>
           )}
         </div>

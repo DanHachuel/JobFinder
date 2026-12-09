@@ -1,16 +1,21 @@
 /**
  * JobFinder — job search + save/discard (§5.3.2).
  *
- * Search goes through the LINKEDIN CHANNEL (real read since 0.1.33: without
- * a connected channel it fails with 503 `channel_required` instead of
- * returning demo data). Every result is scored by the AI API (OpenAI) —
- * no local fallback: without the configured key the match fails with a
- * clear error (portalMatch). Saved/discarded jobs persist in jobs.json
- * with their score, gaps and summary.
+ * Job search is a PUBLIC/GUEST action (0.1.39): it works without a
+ * connected LinkedIn account. With a connected channel the authenticated
+ * search is used (richer data); without one, the search runs anonymously
+ * on LinkedIn's public jobs URL (guestSearch). Login (cookies/API) is
+ * only required to APPLY (easyApply.mjs — requireLiveLinkedInClient).
+ *
+ * Every result is scored by the AI API (OpenAI) — no local fallback:
+ * without the configured key the match fails with a clear error
+ * (portalMatch). Saved/discarded jobs persist in jobs.json with their
+ * score, gaps and summary.
  */
 import { HttpError } from '../../middleware/errors.mjs';
 import { matchJobWithLLM } from './portals/portalMatch.mjs';
-import { requireLiveLinkedInClient } from '../linkedin/index.mjs';
+import { createLinkedInClient } from '../linkedin/index.mjs';
+import { searchJobsGuest } from '../linkedin/guestSearch.mjs';
 
 /** Build the search filters from the request body. */
 export function buildFilters(body = {}) {
@@ -24,13 +29,14 @@ export function buildFilters(body = {}) {
 
 /** Run the search and score results against the resume via the AI API. */
 export async function searchJobs(ctx, filters) {
-  const { store, logger, config, rateLimiter } = ctx;
-  // Busca é ação REAL: sem conta conectada nada é simulado (503 channel_required).
-  const { client, mode } = requireLiveLinkedInClient({ store, logger, config, rateLimiter });
+  const { store, logger } = ctx;
   if (!filters.title && !filters.keywords) {
     throw new HttpError(400, 'bad_request', 'Informe ao menos o cargo desejado (title).');
   }
-  const found = await client.searchJobs(filters);
+  // Busca é PÚBLICA: sem canal conectado a busca roda como guest (sem
+  // cookies) na URL pública de vagas do LinkedIn. Nada é simulado.
+  const { client, mode } = createLinkedInClient(ctx);
+  const found = client ? await client.searchJobs(filters) : await searchJobsGuest(filters);
   const resume = store.read('resume.json', null);
   // Match via API de IA: uma chamada por vaga (teto de 12, como no Fluxo B).
   const jobs = [];
@@ -38,8 +44,8 @@ export async function searchJobs(ctx, filters) {
     jobs.push(await scoreJob(ctx, job, resume));
   }
   jobs.sort((a, b) => b.matchScore - a.matchScore);
-  logger.info('jobs', 'job search', { filters, found: jobs.length, mode });
-  return { jobs, mode };
+  logger?.info('jobs', 'job search', { filters, found: jobs.length, mode: client ? mode : 'guest' });
+  return { jobs, mode: client ? mode : 'guest' };
 }
 
 /**

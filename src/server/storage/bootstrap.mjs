@@ -36,6 +36,11 @@ export const DEFAULT_CONFIG = {
   schemaVersion: 1,
   port: 4040,
   host: '127.0.0.1',
+  // Cascata de provedores LLM (0.1.44): lista ORDENADA por prioridade — a
+  // primeira que responde é usada. Vazia por padrão: o usuário cadastra os
+  // provedores em Configurações. O campo `llm` (provedor único) do formato
+  // antigo é migrado para `llmProviders[0]` por configSync.
+  llmProviders: [],
   // Sem modo de simulação desde a 0.1.36: toda ação é real.
   llm: {
     provider: 'openai',

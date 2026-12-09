@@ -21,12 +21,7 @@ import { useAppState } from '../components/Layout.jsx';
 import { useToast } from '../components/Toast.jsx';
 import { Spinner, Modal } from '../components/Widgets.jsx';
 import { useWorkerStatus, setWorkerRunning, tickWorker, relativeTime } from '../lib/useWorkerStatus.js';
-
-const PROVIDERS = [
-  ['openai', 'OpenAI'],
-  ['deepseek', 'DeepSeek'],
-  ['anthropic', 'Anthropic'],
-];
+import LlmProviders from '../components/LlmProviders.jsx';
 
 const EMPTY_PASSWORD = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
@@ -64,9 +59,19 @@ export default function ConfigPage() {
   const save = async () => {
     setSaving(true);
     try {
-      const { llm, limits, outreach, linkedin, ...rest } = config;
+      const { llm, limits, outreach, linkedin, llmProviders, ...rest } = config;
       // apiKey/official secrets stay as '***' — only send if the user retyped them.
-      const payload = { ...rest, llm: { ...llm, apiKey: llm.apiKey === '***' ? '' : llm.apiKey }, limits, outreach, linkedin };
+      // Cascata LLM (0.1.44): a lista de provedores substitui o dropdown único.
+      // A chave vai 'vazia' quando o usuário não a redigitou (o servidor
+      // preserva a que está salva — '***' nunca é sobrescrita).
+      const payload = {
+        ...rest,
+        llmProviders,
+        llm: { ...llm, apiKey: llm.apiKey === '***' ? '' : llm.apiKey },
+        limits,
+        outreach,
+        linkedin,
+      };
       if (!payload.llm.apiKey) delete payload.llm.apiKey;
       const result = await api.put('/config', payload);
       setConfig(result.config);
@@ -267,34 +272,19 @@ export default function ConfigPage() {
         </form>
       </div>
 
-      {/* LLM */}
+      {/* Provedores de IA (cascata com failover — 0.1.44) */}
       <div className="card">
-        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Provedor de LLM</h3>
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div>
-            <label className="label" htmlFor="provider">Provedor</label>
-            <select id="provider" className="input" value={config.llm.provider} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, provider: event.target.value } })}>
-              {PROVIDERS.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="label" htmlFor="model">Modelo</label>
-            <input id="model" className="input" value={config.llm.model} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, model: event.target.value } })} />
-          </div>
-          <div>
-            <label className="label" htmlFor="baseUrl">Base URL</label>
-            <input id="baseUrl" className="input" value={config.llm.baseUrl} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, baseUrl: event.target.value } })} />
-          </div>
-          <div className="md:col-span-2">
-            <label className="label" htmlFor="apiKey">API Key (configurada em Configurações — usada pelo LLM escolhido)</label>
-            <input id="apiKey" type="password" className="input" placeholder={config.llm.apiKey === '***' ? '•••• (já configurada — digite uma nova para trocar)' : ''} value={config.llm.apiKey === '***' ? '' : config.llm.apiKey} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, apiKey: event.target.value } })} />
-          </div>
-          <div>
-            <label className="label" htmlFor="temperature">Temperatura ({config.llm.temperature})</label>
-            <input id="temperature" type="range" min="0" max="1" step="0.1" className="w-full accent-indigo-500" value={config.llm.temperature} onChange={(event) => setConfig({ ...config, llm: { ...config.llm, temperature: Number(event.target.value) } })} />
-          </div>
+        <h3 className="text-base font-semibold text-gray-800 dark:text-gray-100">Provedores de IA (cascata de redundância)</h3>
+        <p className="mt-1 text-sm text-gray-500">
+          O JobFinder tenta os provedores <strong>na ordem</strong> abaixo. Se o 1º falhar (cota, timeout, chave
+          inválida), o 2º é chamado automaticamente — o match de vagas e a geração de posts usam sempre o primeiro que
+          responder. Nenhuma chamada é feita em paralelo.
+        </p>
+        <div className="mt-4">
+          <LlmProviders
+            value={config.llmProviders}
+            onChange={(providers) => setConfig({ ...config, llmProviders: providers })}
+          />
         </div>
       </div>
 

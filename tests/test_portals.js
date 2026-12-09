@@ -140,15 +140,20 @@ test('match: parse do JSON da IA e score clampeado', () => {
 });
 
 test('match: sem API key a IA devolve erro claro (nunca score por heurística local)', async () => {
+  // Formatos aceitos: `llmProviders` (cascata, 0.1.44) e o `llm` legado.
   const ctx = { config: { llm: { provider: 'openai', apiKey: '' } } };
   await assert.rejects(
     () => matchJobWithLLM(ctx, RESUME, JOB),
     (err) => {
       assert.equal(err.status, 503);
       assert.equal(err.code, 'llm_key_required');
-      assert.match(err.message, /Necessário configurar API Key da OpenAI/);
+      assert.match(err.message, /Necessário configurar ao menos um provedor de IA com API key/);
       return true;
     }
+  );
+  await assert.rejects(
+    () => matchJobWithLLM({ config: { llmProviders: [] } }, RESUME, JOB),
+    (err) => err.status === 503
   );
 });
 

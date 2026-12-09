@@ -11,8 +11,15 @@ import { syncLiveConfig } from '../storage/configSync.mjs';
 
 /** Hide secrets before sending anything to the browser. */
 function redactConfig(config) {
+  const providers = Array.isArray(config.llmProviders)
+    ? config.llmProviders.map((entry) => ({
+        ...entry,
+        apiKey: entry?.apiKey ? '***' : '',
+      }))
+    : [];
   return {
     ...config,
+    llmProviders: providers,
     llm: {
       ...config.llm,
       apiKey: config.llm?.apiKey ? '***' : '',
@@ -60,13 +67,42 @@ export function configRoutes({ store, logger, rateLimiter, config }) {
           throw badRequest(`llm.provider must be one of ${allowed.join(', ')}`);
         }
       }
+      // Cascata LLM (0.1.44): lista ordenada de provedores.
+      if (patch.llmProviders !== undefined) {
+        if (!Array.isArray(patch.llmProviders)) {
+          throw badRequest('llmProviders deve ser uma lista de provedores.');
+        }
+        for (const entry of patch.llmProviders) {
+          if (!entry || typeof entry !== 'object') {
+            throw badRequest('cada item de llmProviders deve ser um objeto { provider, apiKey, model, priority }.');
+          }
+          if (!entry.provider || typeof entry.provider !== 'string') {
+            throw badRequest('llmProviders[].provider é obrigatório.');
+          }
+        }
+      }
       if (patch.linkedin && patch.linkedin.authMode) {
         const allowed = ['official', 'cookie'];
         if (!allowed.includes(patch.linkedin.authMode)) {
           throw badRequest(`linkedin.authMode must be one of ${allowed.join(', ')}`);
         }
       }
-      await store.update('config.json', (current) => ({ ...current, ...deepMerge(current, patch) }));
+      // Cascata LLM: a UI devolve a chave como '***' (ou vazia) quando o usuário
+      // não a redigitou — NUNCA isso pode sobrescrever a chave salva.
+      const llmProviders = Array.isArray(patch.llmProviders)
+        ? patch.llmProviders.map((entry, index) => {
+            const prior = (Array.isArray(store.read('config.json', {}).llmProviders) ? store.read('config.json', {}).llmProviders : [])
+              .find((e) => e?.provider === entry.provider) ?? null;
+            const apiKey = entry.apiKey && entry.apiKey !== '***' ? String(entry.apiKey) : (prior?.apiKey ?? '');
+            return { ...entry, apiKey, priority: index + 1 };
+          })
+        : undefined;
+
+      await store.update('config.json', (current) => ({
+        ...current,
+        ...deepMerge(current, patch),
+        ...(llmProviders ? { llmProviders } : {}),
+      }));
       const updated = syncLiveConfig(store, config);
       rateLimiter.setConfig(updated);
       req.app.locals.config = config;

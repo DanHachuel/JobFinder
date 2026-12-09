@@ -31,15 +31,15 @@ A **background worker** (separate Node process, sempre spawnado do runtime perma
 Windows / CMD / MobaXterm:
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.42 install
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.42
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.45 install
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.45
 ```
 
 Normal terminal (Linux/Mac):
 
 ```bash
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.42 install
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.42
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.45 install
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.45
 ```
 
 `install` creates `~/.jobfinder/` (config, auth, channels, topics, posts, connections, dm-cascades, jobs, applications, resume, logs). It is safe to re-run: existing data is never overwritten.
@@ -54,12 +54,12 @@ The single first-run account is created in `~/.jobfinder/auth.json` on the first
 # Windows (PowerShell)
 $env:JOBFINDER_INITIAL_EMAIL = "voce@exemplo.com"
 $env:JOBFINDER_INITIAL_PASSWORD = "sua-senha-forte"
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.42
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.45
 
 # Linux / macOS
 JOBFINDER_INITIAL_EMAIL="voce@exemplo.com" \
 JOBFINDER_INITIAL_PASSWORD="sua-senha-forte" \
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.42
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.45
 ```
 
 Alternative: create the account directly in `~/.jobfinder/auth.json` (see the `user` object) before starting the app.
@@ -119,8 +119,8 @@ O foreground é o **comportamento padrão**: `npx @danhachuel/jobfinder` (ou `jo
 ### 1. Foreground (padrão)
 
 ```bash
-npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.42           # Windows/CMD/MobaXterm
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.42 --port 4050   # porta customizada
+npx.cmd --yes --prefer-online @danhachuel/jobfinder@0.1.45           # Windows/CMD/MobaXterm
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.45 --port 4050   # porta customizada
 node scripts/cli.mjs start --port 4242                               # direto do repo
 ```
 
@@ -144,7 +144,7 @@ Runtime pronto em C:\Users\voce\.jobfinder\runtime
 
 # Se fechou a janela no X (app em background) — em qualquer terminal:
 node scripts/cli.mjs kill
-npx --yes --prefer-online @danhachuel/jobfinder@0.1.42 kill
+npx --yes --prefer-online @danhachuel/jobfinder@0.1.45 kill
 ```
 
 O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`), confere o dono da porta **e** varre a linha de comando de todo `node.exe` com caminho contendo `jobfinder` — eliminando inclusive órfãos de execuções anteriores (o worker que nasceu no cache do npx não aparece no lock nem na porta). Se nada estiver rodando, responde `O JobFinder já está parado.`
@@ -152,7 +152,7 @@ O `kill` lê o `jobfinder.pid`, mata a árvore (`taskkill /F /T`), confere o don
 > **Dica (Windows/npx):** use sempre `--prefer-online`. Sem ele o npx pode
 > reaproveitar um bucket de cache antigo (com uma versão defasada do CLI) em
 > vez de baixar a versão pedida. Instalação global
-> (`npm install -g @danhachuel/jobfinder@0.1.42`) não tem esse problema.
+> (`npm install -g @danhachuel/jobfinder@0.1.45`) não tem esse problema.
 
 ### 3. Script nativo do Windows — `scripts\start-windows.ps1`
 

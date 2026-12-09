@@ -17,6 +17,7 @@ import { jobsRoutes } from './jobs.mjs';
 import { applicationsRoutes } from './applications.mjs';
 import { dashboardRoutes } from './dashboard.mjs';
 import { workerRoutes } from './worker.mjs';
+import { llmRoutes } from './llm.mjs';
 
 export async function createApiRouter(ctx) {
   const router = Router();
@@ -33,6 +34,7 @@ export async function createApiRouter(ctx) {
   router.use(applicationsRoutes(ctx));
   router.use(dashboardRoutes(ctx));
   router.use(workerRoutes(ctx));
+  router.use(llmRoutes(ctx));
 
   return router;
 }

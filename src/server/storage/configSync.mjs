@@ -68,6 +68,38 @@ export function stripLegacyDryRun(store, fallback = {}) {
 }
 
 /**
+ * Migração do formato antigo de LLM (0.1.44): o config tinha UM provedor
+ * (`llm: { provider, apiKey, model, ... }`). Ele passa a ser o PRIMEIRO item
+ * da cascata (`llmProviders[0]`), preservando chave/modelo — o usuário não
+ * perde configuração e ganha o failover sem reconfigurar nada.
+ *
+ * Idempotente; só escreve quando há algo a migrar.
+ * @returns the (possibly migrated) config object
+ */
+export function migrateLegacyLlmProviders(store, fallback = {}) {
+  const current = store.read('config.json', fallback) ?? {};
+  const legacy = current?.llm;
+  if (!legacy?.provider || !legacy?.apiKey) return current;
+  const existing = Array.isArray(current?.llmProviders) ? current.llmProviders : [];
+  const entry = {
+    provider: String(legacy.provider),
+    apiKey: String(legacy.apiKey),
+    model: legacy.model ? String(legacy.model) : '',
+    baseUrl: legacy.baseUrl ? String(legacy.baseUrl) : '',
+    temperature: Number.isFinite(legacy.temperature) ? legacy.temperature : undefined,
+    maxTokens: Number.isFinite(legacy.maxTokens) ? legacy.maxTokens : undefined,
+    priority: 1,
+  };
+  // Não duplica: se já existe um item equivalente, apenas normaliza.
+  const list = existing.length
+    ? existing
+    : [entry];
+  const next = { ...current, llmProviders: list.map((item, index) => ({ ...item, priority: Number(item?.priority) > 0 ? Number(item.priority) : index + 1 })) };
+  store.write('config.json', next);
+  return next;
+}
+
+/**
  * Merge the persisted config into the live context object in place.
  *
  * The cache is invalidated first: in the worker process the API is an
@@ -87,6 +119,10 @@ export function syncLiveConfig(store, liveConfig) {
   const provider = latest?.llm?.provider;
   if (provider && !SUPPORTED_PROVIDERS.includes(provider)) {
     latest = migrateLegacyProvider(store, {});
+  }
+  // Cascata LLM (0.1.44): config antigo com provedor único vira llmProviders[0].
+  if (latest?.llm?.apiKey && !Array.isArray(latest?.llmProviders)) {
+    latest = migrateLegacyLlmProviders(store, {});
   }
   if ('dryRun' in latest) {
     latest = stripLegacyDryRun(store, {});

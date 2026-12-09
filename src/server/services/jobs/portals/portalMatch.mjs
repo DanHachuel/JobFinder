@@ -1,20 +1,22 @@
 /**
- * JobFinder — match de vagas com a API de IA (OpenAI).
+ * JobFinder — match de vagas com a API de IA.
  *
- * Regra de ouro (0.1.38): o match é SEMPRE calculado pela API de IA
- * configurada na tela de Configurações (provider padrão: OpenAI — a mesma
- * infraestrutura multi-provider do services/llm atende DeepSeek/Anthropic
- * e qualquer endpoint OpenAI-compatible apontado pelo usuário).
+ * Regra de ouro (0.1.44): o match é SEMPRE calculado pela CASCATA de
+ * provedores configurada em Configurações (llmProviders ordenados por
+ * prioridade — OpenAI, Anthropic, DeepSeek, NVIDIA NIM, Google Gemini). A
+ * chamada é sequencial: o primeiro provedor que responde é usado; se ele
+ * falhar, o próximo é chamado automaticamente (failover).
  *
  * NÃO existe fallback local (TF-IDF), heurística offline nem simulação:
- * sem API key configurada o match falha com erro claro
- * ("Necessário configurar API Key da OpenAI") — nada de score inventado.
+ * sem provedor configurado o match falha com erro claro — nada de score
+ * inventado.
  *
  * O prompt enviado contém o texto do currículo e a descrição da vaga; a
  * resposta preenche matchScore (0-100), missingSkills e matchSummary.
  */
 
-import { chat } from '../../llm/index.mjs';
+import { generateText } from '../../llm/cascade.mjs';
+import { hasUsableProvider } from '../../llm/cascade.mjs';
 import { HttpError } from '../../../middleware/errors.mjs';
 
 const SYSTEM_PROMPT =
@@ -42,13 +44,17 @@ export async function matchJobWithLLM(ctx, resume, job) {
       source: 'none',
     };
   }
-  if (!ctx?.config?.llm?.apiKey) {
-    throw new HttpError(503, 'llm_key_required', 'Necessário configurar API Key da OpenAI em Configurações para calcular o match.');
+  if (!hasUsableProvider(ctx?.config)) {
+    throw new HttpError(
+      503,
+      'llm_key_required',
+      'Necessário configurar ao menos um provedor de IA com API key em Configurações → Provedores de IA para calcular o match.'
+    );
   }
 
   let text;
   try {
-    ({ text } = await chat(ctx.config, {
+    ({ text } = await generateText(ctx.config, {
       system: SYSTEM_PROMPT,
       prompt: `CURRÍCULO:\n${String(resume.text).slice(0, 6000)}\n\nVAGA:\n${job?.title ?? ''} — ${job?.company ?? ''}\n${String(job?.description ?? '').slice(0, 4000)}`,
     }));
@@ -100,10 +106,9 @@ function toStringArray(value) {
  * manual (nada é inventado).
  */
 export async function answerOpenQuestion(config, { question, job, resume }) {
-  const hasCredentials = Boolean(config?.llm?.apiKey);
-  if (!hasCredentials) return '';
+  if (!hasUsableProvider(config)) return '';
   try {
-    const { text } = await chat(config, {
+    const { text } = await generateText(config, {
       system:
         'Você escreve respostas curtas (máx. 400 caracteres), profissionais e específicas para ' +
         'formulários de candidatura, em português, com base no currículo e a vaga.',

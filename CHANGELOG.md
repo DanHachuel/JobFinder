@@ -6,6 +6,27 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.45] - 2026-12-09
+
+**Feat(LLM): Implementa Expansão de Provedores (Google/NVIDIA), Teste de API e Cascata de Redundância (Failover) com Priorização.**
+
+### Added
+
+- **Dois provedores novos**: **NVIDIA NIM** (`https://integrate.api.nvidia.com/v1`, compatível com OpenAI) e **Google Gemini** (API REST própria, `generateContent`). Catálogo único em `src/server/services/llm/providers.mjs` — adicionar um provedor passa a ser uma linha.
+- **Cascata de redundância** (`src/server/services/llm/cascade.mjs`): `generateText()` percorre `llmProviders` **ordenado por `priority`** e usa a primeira que responde. Falha (chave inválida, cota, timeout de 30 s, HTTP 4xx/5xx) é registrada (`[LLM Cascade] Provedor X falhou: … Tentando o próximo...`) e o próximo provedor é chamado. **As chamadas são estritamente sequenciais** — nunca duas LLMs ao mesmo tempo. Se todos falharem: `AllLLMProvidersFailed` (HTTP 502, exposto ao usuário com o histórico das tentativas).
+- **Rotas**: `GET /api/llm/providers` (catálogo para a UI), `GET /api/llm/models?provider&apiKey` (IDs de modelos; **a chave nunca é persistida**) e `POST /api/llm/test { provider, apiKey, model }` (chamada real mínima; devolve `{ ok, error?, durationMs? }`).
+- **UI de Configurações**: o dropdown único de provedor foi substituído por uma **lista dinâmica ordenável** (`components/LlmProviders.jsx`) — adicionar/remover provedores, mover prioridade (↑ ↓), dropdown de modelo carregado dinamicamente, "Testar API" por linha com toast individual e chave sempre mascarada (`***`).
+
+### Changed
+
+- **Match de vagas e geração de posts** passaram a usar a cascata: `matchJobWithLLM`/`answerOpenQuestion` (Vagas) e `generatePost` (Postagens) chamam `generateText()` — o failover vale para todo o produto, não só para um endpoint.
+- **`config.json`** aceita `llmProviders: [{ provider, apiKey, model, priority }]`. O formato antigo (`llm` único) é **migrado automaticamente** para `llmProviders[0]` na leitura (`migrateLegacyLlmProviders`), e o consumidor legado continua funcionando — ninguém perde configuração.
+- `PUT /api/config` valida a lista, normaliza prioridades (1, 2, 3…) e **preserva a chave salva** quando a UI devolve `***`/vazio (nunca sobrescreve a chave real com a máscara).
+
+### Added (testes)
+
+- `tests/test_llm_cascade.js` (8 verificações com servidores HTTP locais no lugar dos provedores) e `scripts/manual-tests/fase11-llm-cascade.mjs` (24 verificações ponta a ponta: catálogo, listagem sem persistir chave, teste individual, salvamento com chave mascarada, **failover real no match** com prioridade 1 fora do ar, chamadas sequenciais, geração de post pela cascata e erro explícito quando todos falham).
+
 ## [0.1.44] - 2026-12-09
 
 **Perf(Jobs): Refatoração da busca do LinkedIn para API Guest via HTTP (sem Playwright), com paginação e rate limiting.**

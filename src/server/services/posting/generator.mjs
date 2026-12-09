@@ -5,8 +5,12 @@
  * LinkedIn-Content-System, chussboi96/linkedin-autopost): a theme plus
  * optional instructions become a prompt; the configured LLM returns the
  * draft, which the UI always shows for approval before publishing.
+ *
+ * Desde a 0.1.44 a geração usa a CASCATA de provedores (llmProviders
+ * ordenados por prioridade, com failover sequencial) — ver
+ * services/llm/cascade.mjs.
  */
-import { chat, isProviderConfigured } from '../llm/index.mjs';
+import { generateText, hasUsableProvider } from '../llm/cascade.mjs';
 import { HttpError } from '../../middleware/errors.mjs';
 
 export const LINKEDIN_POST_LIMIT = 3000;
@@ -43,22 +47,23 @@ export function sanitizePostText(raw, limit = LINKEDIN_POST_LIMIT) {
  * @returns {Promise<{ text, provider, model, durationMs }>}
  */
 export async function generatePost({ config, topic, instructions }) {
-  if (!isProviderConfigured(config)) {
+  if (!hasUsableProvider(config)) {
     // HttpError (expose: true): a mensagem chega ao usuário em vez do
     // "Internal server error" genérico do handler central.
     throw new HttpError(
       503,
       'service_unavailable',
-      `Provedor LLM "${config?.llm?.provider}" sem API key configurada. Informe a chave do provedor em Configurações para gerar posts com IA.`
+      'Nenhum provedor de IA configurado. Cadastre ao menos um provedor com API key em Configurações → Provedores de IA para gerar posts.'
     );
   }
   const prompt = buildPrompt({ topic, instructions });
-  const result = await chat(config, { system: SYSTEM_PROMPT, prompt });
+  const result = await generateText(config, { system: SYSTEM_PROMPT, prompt });
   return {
     text: sanitizePostText(result.text),
     rawLength: result.text.length,
     provider: result.provider,
     model: result.model,
     durationMs: result.durationMs,
+    attempts: result.attempts,
   };
 }

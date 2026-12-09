@@ -160,7 +160,7 @@ try {
 
   // Busca de vagas é PÚBLICA (0.1.39): sem canal devolve vagas guest,
   // sem exigir login (a fixture determinística só existe sob o mock de teste).
-  const jobSearch = await call('POST', '/jobs/search', { body: { title: 'Desenvolvedora Node', location: 'São Paulo' } });
+  const jobSearch = await call('POST', '/jobs/search', { body: { title: 'Desenvolvedora Node', country: 'Brasil' } });
   check('busca de vagas sem canal -> 200 (guest público)', jobSearch.status === 200, `status ${jobSearch.status} ${jobSearch.text.slice(0, 120)}`);
   check('resultado identifica a busca como guest', jobSearch.json?.mode === 'guest', String(jobSearch.json?.mode));
   check('vagas guest têm identificação (nada inventado)', (jobSearch.json?.jobs ?? []).every((j) => j.title && j.company && j.url), `${(jobSearch.json?.jobs ?? []).length} vaga(s)`);

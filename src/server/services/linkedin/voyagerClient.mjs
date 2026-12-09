@@ -258,7 +258,8 @@ export class VoyagerClient {
       keywords: filters.title ?? filters.keywords ?? '',
       queryContext: 'List(spellCorrectionEnabled->true,relatedSearchesEnabled->true)',
     });
-    if (filters.location) params.set('filters', `List(location->${filters.location})`);
+    // País do dropdown (country) tem prioridade; location (texto) segue aceito.
+    if (filters.country ?? filters.location) params.set('filters', `List(location->${filters.country ?? filters.location})`);
     const { status, data } = await this.get(`/search/hits?${params.toString()}`, { actionKey: 'voyager-jobs' });
     if (status >= 400) {
       throw badGateway('LinkedIn job search', { status, hint: 'A API interna do LinkedIn pode mudar; exporte cookies novos e tente novamente.' });

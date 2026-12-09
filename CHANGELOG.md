@@ -6,6 +6,15 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.40] - 2026-12-08
+
+**Feat(UI): Substituição do campo de localização por dropdown de países na busca do LinkedIn.**
+
+### Changed
+
+- **Aba LinkedIn (/vagas)**: o campo "Localização" (texto livre) foi substituído pelo dropdown **"País da busca"**, com a lista oficial de 204 países em português (nova constante `src/ui/src/lib/countries.js` — cópia fiel da "Lista de paises.md" enviada pelo usuário). Layout idêntico ao dropdown da aba Portais externos; padrão inicial "Brasil". A busca continua **pública** (sem login).
+- **Backend**: a busca do LinkedIn passa a receber `country` (nome do país) e o usa no parâmetro `location` da URL pública (`buildGuestSearchUrl` em `guestSearch.mjs`) e nos filtros do Voyager (busca autenticada). `location` em texto livre segue aceito (retrocompatibilidade).
+
 ## [0.1.39] - 2026-12-08
 
 **Fix(Jobs): Permite busca pública de vagas no LinkedIn sem exigir login (mantendo exigência apenas para Easy Apply).**

@@ -49,6 +49,21 @@ export function guestMockJobs(filters = {}) {
   ];
 }
 
+/**
+ * Monta a URL pública de busca. O país selecionado no dropdown vai no
+ * parâmetro `location` da query string (o LinkedIn aceita o nome do país).
+ * `country` tem prioridade; `location` (texto livre) segue aceito para
+ * retrocompatibilidade. Keywords vazios não poluem a URL.
+ */
+export function buildGuestSearchUrl(filters = {}) {
+  const url = new URL(PUBLIC_SEARCH_URL);
+  const keywords = String(filters.title ?? filters.keywords ?? '').trim();
+  const location = String(filters.country ?? filters.location ?? '').trim();
+  if (keywords) url.searchParams.set('keywords', keywords);
+  if (location) url.searchParams.set('location', location);
+  return url.toString();
+}
+
 /** Busca pública de vagas (sem cookies): devolve vagas reais ou falha clara. */
 export async function searchJobsGuest(filters = {}) {
   if (process.env.JOBFINDER_LINKEDIN_GUEST_MOCK === '1') {
@@ -56,11 +71,6 @@ export async function searchJobsGuest(filters = {}) {
   }
 
   const chromium = await loadPlaywright();
-  const url = new URL(PUBLIC_SEARCH_URL);
-  const keywords = String(filters.title ?? filters.keywords ?? '').trim();
-  if (keywords) url.searchParams.set('keywords', keywords);
-  if (filters.location) url.searchParams.set('location', String(filters.location));
-
   const browser = await chromium.launch({
     headless: true,
     args: ['--disable-blink-features=AutomationControlled', '--no-sandbox'],
@@ -72,7 +82,7 @@ export async function searchJobsGuest(filters = {}) {
   });
   const page = await context.newPage();
   try {
-    await page.goto(url.toString(), { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await page.goto(buildGuestSearchUrl(filters), { waitUntil: 'domcontentloaded', timeout: 45_000 });
 
     // Authwall/login: a busca pública foi barrada — erro claro, nada inventado.
     if (/linkedin\.com\/(?:[a-z-]+\/)?(?:login|authwall|uas)/i.test(page.url())) {

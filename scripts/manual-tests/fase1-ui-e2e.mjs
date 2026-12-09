@@ -244,6 +244,12 @@ try {
   const vagasText = (await page.locator('body').innerText()).toLowerCase();
   check('Vagas não avisa sobre modo de ensaio', !mentionsLegacyMode(vagasText));
 
+  // Aba LinkedIn: campo de localização virou dropdown de países (0.1.40).
+  const countrySelect = page.locator('#linkedinCountry');
+  check('Vagas/LinkedIn: dropdown "País da busca" no lugar do texto livre', await countrySelect.count() === 1 && !(await page.locator('#jobLocation').count()));
+  check('Vagas/LinkedIn: dropdown tem a lista oficial de países (ex.: Alemanha)', await countrySelect.locator('option', { hasText: 'Alemanha' }).count() === 1);
+  check('Vagas/LinkedIn: busca pública não exige login', !vagasText.includes('para buscar vagas de verdade'));
+
   // Candidaturas: idem.
   await page.click('aside a[href="/vagas/candidaturas"]');
   await page.waitForURL('**/vagas/candidaturas', { timeout: 8000 });

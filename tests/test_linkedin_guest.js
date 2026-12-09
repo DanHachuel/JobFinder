@@ -20,6 +20,7 @@ process.env.JOBFINDER_LINKEDIN_GUEST_MOCK = '1';
 const { searchJobs, scoreJob } = await import('../src/server/services/jobs/jobSearch.mjs');
 const { requireLiveLinkedInClient } = await import('../src/server/services/linkedin/index.mjs');
 const { matchJobWithLLM } = await import('../src/server/services/jobs/portals/portalMatch.mjs');
+const { buildGuestSearchUrl } = await import('../src/server/services/linkedin/guestSearch.mjs');
 
 /** Contexto sem canal conectado (channels.json vazio). */
 function disconnectedCtx() {
@@ -93,4 +94,35 @@ test('matchJobWithLLM: fixture do guest passa pelo mesmo contrato de match', asy
   // Sem currículo -> score 0 (mesma função usada pelos portais).
   const guest = await matchJobWithLLM(disconnectedCtx(), null, { title: 'Dev Node' });
   assert.equal(guest.score ?? guest.matchScore, 0);
+});
+
+test('URL guest: país do dropdown vai no parâmetro location', () => {
+  const url = new URL(buildGuestSearchUrl({ title: 'engenheiro', country: 'Alemanha' }));
+  assert.equal(url.pathname, '/jobs/search');
+  assert.equal(url.searchParams.get('keywords'), 'engenheiro');
+  assert.equal(url.searchParams.get('location'), 'Alemanha');
+});
+
+test('URL guest: país com acentos é preservado (Brasil, Reino Unido)', () => {
+  const url = new URL(buildGuestSearchUrl({ title: 'dev', country: 'São Tomé e Príncipe' }));
+  assert.equal(url.searchParams.get('location'), 'São Tomé e Príncipe');
+  assert.match(url.toString(), /location=S%C3%A3o/);
+});
+
+test('URL guest: location em texto segue aceito (retrocompatibilidade)', () => {
+  const url = new URL(buildGuestSearchUrl({ title: 'dev', location: 'São Paulo, Remoto' }));
+  assert.equal(url.searchParams.get('location'), 'São Paulo, Remoto');
+});
+
+test('URL guest: sem país/localização não polui a query', () => {
+  const url = new URL(buildGuestSearchUrl({ title: 'dev' }));
+  assert.equal(url.searchParams.get('location'), null);
+  assert.equal(url.searchParams.get('keywords'), 'dev');
+});
+
+test('busca guest: country selecionado não quebra a busca (sem login)', async () => {
+  process.env.JOBFINDER_LINKEDIN_GUEST_MOCK = '1';
+  const result = await searchJobs(disconnectedCtx(), { title: 'node', country: 'Portugal' });
+  assert.equal(result.mode, 'guest');
+  assert.ok(result.jobs.length >= 2);
 });

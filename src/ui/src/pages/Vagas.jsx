@@ -16,6 +16,7 @@ import { useAppState } from '../components/Layout.jsx';
 import { Spinner, EmptyState, MetricCard, ProgressBar } from '../components/Widgets.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { formatPercent, scoreBarColor, scoreTone } from '../lib/format.js';
+import { COUNTRIES } from '../lib/countries.js';
 
 const IA_THRESHOLD = 70;
 
@@ -56,7 +57,9 @@ export default function Vagas() {
   const [page, setPage] = useState(1);
   const [flow, setFlow] = useState('linkedin'); // 'linkedin' | 'portais'
 
-  const [filters, setFilters] = useState({ title: '', location: '', remote: false });
+  // `location` (texto livre) é dos Portais externos; `country` (nome do país,
+  // lista oficial) é o filtro da aba LinkedIn — a busca do LinkedIn é pública.
+  const [filters, setFilters] = useState({ title: '', location: '', remote: false, country: 'Brasil' });
 
   // ---- Fluxo B: catálogo de portais ------------------------------------
   const [portals, setPortals] = useState([]);
@@ -137,7 +140,7 @@ export default function Vagas() {
     }
     setSearching(true);
     try {
-      const data = await api.post('/jobs/linkedin/search', filters);
+      const data = await api.post('/jobs/linkedin/search', { title: filters.title, country: filters.country, remote: filters.remote });
       setResults(data.jobs ?? []);
       if ((data.jobs ?? []).length === 0) toast.info('Nenhuma vaga encontrada para esta busca.');
     } catch (err) {
@@ -305,10 +308,21 @@ export default function Vagas() {
               <label className="label" htmlFor="jobTitle">Cargo / palavras-chave</label>
               <input id="jobTitle" className="input" placeholder="Ex.: Engenheiro de Software" value={filters.title} onChange={(event) => setFilters({ ...filters, title: event.target.value })} />
             </div>
-            <div>
-              <label className="label" htmlFor="jobLocation">Localização</label>
-              <input id="jobLocation" className="input" placeholder="Ex.: São Paulo, Remoto" value={filters.location} onChange={(event) => setFilters({ ...filters, location: event.target.value })} />
-            </div>
+            {flow === 'linkedin' ? (
+              <div>
+                <label className="label" htmlFor="linkedinCountry">País da busca</label>
+                <select id="linkedinCountry" className="input" value={filters.country} onChange={(event) => setFilters({ ...filters, country: event.target.value })}>
+                  {COUNTRIES.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div>
+                <label className="label" htmlFor="jobLocation">Localização</label>
+                <input id="jobLocation" className="input" placeholder="Ex.: São Paulo, Remoto" value={filters.location} onChange={(event) => setFilters({ ...filters, location: event.target.value })} />
+              </div>
+            )}
             {flow === 'linkedin' ? (
               <label className="flex items-center gap-2 text-sm text-gray-600">
                 <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={filters.remote} onChange={(event) => setFilters({ ...filters, remote: event.target.checked })} />

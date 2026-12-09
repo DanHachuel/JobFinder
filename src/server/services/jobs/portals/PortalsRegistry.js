@@ -28,6 +28,8 @@ export const PORTALS = [
     id: 'linkedin',
     name: 'LinkedIn',
     flow: 'linkedin',
+    // Fluxo A (aba própria): a UI nunca o lista como portal externo.
+    isInternalFlow: true,
     region: 'global',
     countries: ['*'],
     entryUrl: 'https://www.linkedin.com/jobs',
@@ -882,6 +884,8 @@ export const PORTALS_BY_ID = PORTALS.reduce((acc, portal) => {
 export function listPortals() {
   return PORTALS.map((p) => ({
     flow: p.flow ?? 'portal',
+    // Fluxo interno (LinkedIn) não é portal externo: a UI filtra por aqui.
+    isInternalFlow: p.isInternalFlow ?? false,
     id: p.id,
     name: p.name,
     region: p.region,

@@ -22,9 +22,10 @@ const IA_THRESHOLD = 70;
 
 /**
  * Países oferecidos na busca de portais (o mesmo filtro vale para a lista).
- * 'GLOBAL' não é país: lista apenas os portais globais ('*') — LinkedIn,
- * Indeed, Glassdoor, Monster, Wellfound, Hired, Dice, Himalayas, RemoteOK
- * e os ATSs (Greenhouse, Lever, Ashby, Workday...).
+ * 'GLOBAL' não é país: lista apenas os portais globais ('*') — Indeed,
+ * Glassdoor, Monster, Wellfound, Hired, Dice, Himalayas, RemoteOK e os ATSs
+ * (Greenhouse, Lever, Ashby, Workday...). O LinkedIn não entra: tem aba
+ * própria (Fluxo A).
  */
 const COUNTRY_OPTIONS = [
   { value: 'GLOBAL', label: 'Global' },
@@ -42,6 +43,13 @@ const COUNTRY_OPTIONS = [
   { value: 'CH', label: 'Suíça' },
   { value: 'UK', label: 'Reino Unido' },
 ];
+
+/**
+ * Portais EXTERNOS (Fluxo B). O LinkedIn tem aba própria (Fluxo A) e nunca
+ * aparece na lista de portais: filtro pelo id (vale contra qualquer versão
+ * do servidor) mais a flag `isInternalFlow` quando o registry a expõe.
+ */
+const isExternalPortal = (p) => p.id !== 'linkedin' && !p.isInternalFlow;
 
 export default function Vagas() {
   const toast = useToast();
@@ -89,7 +97,7 @@ export default function Vagas() {
     api.get('/jobs/portals')
       .then((data) => {
         setPortals(data.portals ?? []);
-        setSelected((data.portals ?? []).filter((p) => p.status === 'implemented').map((p) => p.id));
+        setSelected((data.portals ?? []).filter((p) => isExternalPortal(p) && p.status === 'implemented').map((p) => p.id));
       })
       .catch(() => setPortals([]));
   }, []);
@@ -105,6 +113,7 @@ export default function Vagas() {
   const countryPortals = React.useMemo(
     () =>
       portals
+        .filter(isExternalPortal)
         .filter((p) => p.countries?.includes('*') || p.countries?.includes(country))
         .sort((a, b) => Number(b.status === 'implemented') - Number(a.status === 'implemented') || a.name.localeCompare(b.name)),
     [portals, country]
@@ -112,7 +121,7 @@ export default function Vagas() {
 
   /** Trocar de país: mantém selecionados apenas os funcionais do novo país. */
   useEffect(() => {
-    const visible = portals.filter((p) => (p.countries?.includes('*') || p.countries?.includes(country)) && p.status === 'implemented');
+    const visible = portals.filter((p) => isExternalPortal(p) && (p.countries?.includes('*') || p.countries?.includes(country)) && p.status === 'implemented');
     setSelected(visible.map((p) => p.id));
   }, [country, portals]);
 

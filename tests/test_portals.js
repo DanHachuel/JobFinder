@@ -90,6 +90,16 @@ test('catálogo: listPortals expõe o que a UI precisa', () => {
   }
 });
 
+test('catálogo: LinkedIn é fluxo interno — nunca na lista de portais externos', () => {
+  assert.equal(PORTALS_BY_ID['linkedin'].isInternalFlow, true);
+  const list = listPortals();
+  const linkedin = list.find((p) => p.id === 'linkedin');
+  assert.equal(linkedin.isInternalFlow, true, 'listPortals deve expor a flag para a UI filtrar');
+  const externos = list.filter((p) => !p.isInternalFlow);
+  assert.ok(!externos.some((p) => p.id === 'linkedin'), 'LinkedIn não pode aparecer como portal externo');
+  assert.ok(externos.some((p) => p.id === 'indeed'), 'portais externos seguem na lista (ex.: Indeed)');
+});
+
 test('URLs de busca: Indeed troca de domínio por país', () => {
   const indeed = getPortal('indeed');
   const br = buildSearchUrl(indeed, 'nodejs dev', 'sao paulo', 'br');

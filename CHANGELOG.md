@@ -6,6 +6,23 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.46] - 2026-12-09
+
+**Fix(UI): Remove redundância do LinkedIn na aba de Portais Externos.**
+
+### Fixed
+
+- **LinkedIn não aparece mais na lista de portais externos** (aba "Portais externos" de /vagas): o LinkedIn tem aba dedicada (Fluxo A — Easy Apply via LinkedInAdapter, Playwright) e usa tecnologia diferente dos portais externos (Fluxo B — HTTP/API). A lista de checkboxes filtra o LinkedIn em todos os pontos (render por país, seleção inicial e troca de país), então ele também não é mais pré-selecionado nem enviado por engano na busca de portais. A busca do LinkedIn continua funcionando normalmente na aba "LinkedIn".
+
+### Changed
+
+- **`PortalsRegistry`**: o catálogo marca o LinkedIn com `isInternalFlow: true` e `listPortals()` passa a expor a flag — a UI distingue fluxo interno de portal externo pelo contrato da API, não apenas pelo id.
+
+### Added (testes)
+
+- `tests/test_portals.js`: contrato do registry — `isInternalFlow` é verdadeiro só no LinkedIn e chega à UI via `listPortals()`.
+- `scripts/manual-tests/fase1-ui-e2e.mjs`: clique real na aba "Portais externos" — LinkedIn ausente da lista, portais externos presentes (ex.: Indeed) e filtro por país correto (Israel lista Drushim/Hired e não lista Gupy nem LinkedIn).
+
 ## [0.1.45] - 2026-12-09
 
 **Feat(LLM): Implementa Expansão de Provedores (Google/NVIDIA), Teste de API e Cascata de Redundância (Failover) com Priorização.**

@@ -250,6 +250,25 @@ try {
   check('Vagas/LinkedIn: dropdown tem a lista oficial de países (ex.: Alemanha)', await countrySelect.locator('option', { hasText: 'Alemanha' }).count() === 1);
   check('Vagas/LinkedIn: busca pública não exige login', !vagasText.includes('para buscar vagas de verdade'));
 
+  // Aba Portais externos: o LinkedIn tem aba própria (Fluxo A) e NÃO pode
+  // aparecer na lista de checkboxes dos portais (Fluxo B).
+  await page.click('button:has-text("Portais externos")');
+  await page.waitForSelector('#portalCountry', { timeout: 8000 });
+  await page.waitForTimeout(400);
+  const portalLabels = async () => (await page.locator('label').allInnerTexts()).map((t) => t.trim());
+  const labelsBR = await portalLabels();
+  check('Vagas/Portais: LinkedIn NÃO está na lista de portais externos', !labelsBR.some((t) => /linkedin/i.test(t)), labelsBR.join(' | ').slice(0, 140));
+  check('Vagas/Portais: portais externos seguem listados (ex.: Indeed)', labelsBR.some((t) => /indeed/i.test(t)));
+
+  // Troca de país: Israel lista só Israel + globais (nada do Brasil).
+  await page.selectOption('#portalCountry', 'IL');
+  await page.waitForTimeout(400);
+  const labelsIL = await portalLabels();
+  check('Vagas/Portais: Israel lista portal local (Drushim)', labelsIL.some((t) => /drushim/i.test(t)));
+  check('Vagas/Portais: Israel lista portal global (Hired)', labelsIL.some((t) => /hired/i.test(t)));
+  check('Vagas/Portais: Israel NÃO lista portal do Brasil (Gupy)', !labelsIL.some((t) => /gupy/i.test(t)));
+  check('Vagas/Portais: Israel NÃO lista o LinkedIn', !labelsIL.some((t) => /linkedin/i.test(t)));
+
   // Candidaturas: idem.
   await page.click('aside a[href="/vagas/candidaturas"]');
   await page.waitForURL('**/vagas/candidaturas', { timeout: 8000 });

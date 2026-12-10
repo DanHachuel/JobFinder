@@ -6,6 +6,16 @@ All notable changes to JobFinder are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.48] - 2026-12-10
+
+**Fix(Critical): Validação de integridade do node_modules no runtime e fallback automático para npm install.**
+
+### Fixed
+
+- **`Cannot find module 'ms'` no boot (Windows)**: a cópia do `node_modules` para `~/.jobfinder/runtime` era validada apenas pela existência do `express` — uma cópia parcial (a dependência transitiva `ms` do `debug` ficava de fora) passava pelo teste e o servidor morria no boot com `MODULE_NOT_FOUND`. Agora a validação é **profunda** (`scripts/runtime-modules.mjs`): `express`, `debug`, `ms`, `body-parser`, `mammoth`, `pdfjs-dist` e `playwright` precisam estar presentes. Cópia incompleta conta como falha e o instalador **cai automaticamente para `npm install`** (com e sem `--ignore-scripts`) — que traz a árvore de dependências completa.
+- **Mensagem amigável no boot corrompido**: se o servidor morrer por módulo ausente, o terminal mostra *"O ambiente local está corrompido. O sistema tentará reinstalar automaticamente na próxima execução."* (nada de `code 1` cru) e o runtime é **invalidado** (marcador de versão removido) para a próxima execução reinstalar silenciosamente.
+- **Dependências do runtime explícitas**: `body-parser`, `debug` e `ms` promovidos a `dependencies` diretas no `package.json` (o `package.json` do runtime copia essa lista) — o `npm install` do runtime não pode mais nascer incompleto.
+
 ## [0.1.47] - 2026-12-09
 
 **Feat(Portals): Implementação de todos os ATSs restantes e expansão massiva de portais via API HTTP.**

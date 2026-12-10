@@ -129,6 +129,14 @@ Recomendado no Windows (evita o EBUSY do npx, que limpa o próprio cache):
   npm install -g @danhachuel/jobfinder@${NPM_VERSION}
 `;
 
+/**
+ * Validação profunda do node_modules do runtime (0.1.48): a lista e o
+ * verificador vivem em módulo PURO (`runtime-modules.mjs`) para os testes
+ * importarem sem executar o launcher.
+ */
+import { REQUIRED_RUNTIME_MODULES, missingRuntimeModules } from './runtime-modules.mjs';
+export { REQUIRED_RUNTIME_MODULES, missingRuntimeModules };
+
 /** Copia uma pasta sem node_modules (runtime enxuto). */
 function copyTree(from, to) {
   fs.mkdirSync(to, { recursive: true });
@@ -176,7 +184,9 @@ export function setupRuntime(home) {
   } catch {
     pkgMissingAllowScripts = true; // sem package.json legível: repara
   }
-  const modulesIncomplete = !fs.existsSync(path.join(dest, 'node_modules', 'express', 'package.json'));
+  // Validação PROFUNDA (0.1.48): não basta "express existe" — a cópia
+  // precisa conter a cadeia inteira (debug/ms/body-parser...).
+  const modulesIncomplete = missingRuntimeModules(dest).length > 0;
   const missing = !fs.existsSync(entry);
 
   if (missing || haveVersion !== VISUAL_VERSION || pkgMissingAllowScripts || modulesIncomplete) {
@@ -369,8 +379,17 @@ function copyNodeModulesFromPackage(runtimeRoot) {
     try {
       fs.rmSync(dest, { recursive: true, force: true });
       fs.cpSync(src, dest, { recursive: true, force: true });
-      const ok = fs.existsSync(path.join(dest, 'express', 'package.json'));
-      appendInstallLog(runtimeRoot, `cópia do node_modules (${src}): ${ok ? 'ok' : 'incompleto'}`);
+      // Validação PROFUNDA (0.1.48): a cópia só conta se a cadeia inteira
+      // chegou. Uma cópia que deixa `ms` de fora devolve false — e o
+      // instalador cai para o npm, reinstalando as transitivas.
+      const gaps = missingRuntimeModules(runtimeRoot);
+      const ok = gaps.length === 0;
+      appendInstallLog(
+        runtimeRoot,
+        ok
+          ? `cópia do node_modules (${src}): ok (${REQUIRED_RUNTIME_MODULES.length} módulos validados)`
+          : `cópia do node_modules (${src}): incompleta — faltando ${gaps.join(', ')}`
+      );
       return ok;
     } catch (err) {
       const lock = /EBUSY|EPERM|EACCES/i.test(err?.message ?? '');
@@ -393,8 +412,8 @@ function copyNodeModulesFromPackage(runtimeRoot) {
  * vê a mensagem única de setupRuntime.
  */
 function installRuntimeDependencies(runtimeRoot) {
-  const modules = path.join(runtimeRoot, 'node_modules');
-  if (fs.existsSync(path.join(modules, 'express', 'package.json'))) return true;
+  // Cópia profunda íntegra? Então não há nada a fazer (caminho instantâneo).
+  if (missingRuntimeModules(runtimeRoot).length === 0) return true;
 
   if (copyNodeModulesFromPackage(runtimeRoot)) return true;
   if (runRuntimeInstall(runtimeRoot)) return true;
@@ -861,9 +880,15 @@ async function commandStart(args) {
   });
 
   // Saída do servidor encaminhada por pipe (nunca 'inherit' — EPIPE do
-  // terminal não pode matar ninguém).
+  // terminal não pode matar ninguém). As últimas linhas do stderr ficam
+  // guardadas: o diagnóstico de "morreu no boot" (módulo ausente) decide
+  // a mensagem e o auto-reparo abaixo.
+  let serverStderrTail = '';
   child.stdout?.on('data', (chunk) => process.stdout.write(`[jobfinder] ${chunk}`));
-  child.stderr?.on('data', (chunk) => process.stderr.write(`[jobfinder] ${chunk}`));
+  child.stderr?.on('data', (chunk) => {
+    serverStderrTail = `${serverStderrTail}${chunk}`.slice(-4000);
+    process.stderr.write(`[jobfinder] ${chunk}`);
+  });
   child.stdout?.on?.('error', (err) => {
     if (err?.code !== 'EPIPE') console.error('[jobfinder] stdout:', err?.message ?? err);
   });
@@ -914,6 +939,22 @@ async function commandStart(args) {
   child.on('exit', (code, signal) => {
     const reason = signal ? `signal ${signal}` : `code ${code}`;
     console.error(`\n[jobfinder] servidor encerrou (${reason}).`);
+    // Morte por módulo ausente = ambiente local corrompido (cópia parcial
+    // do node_modules). Fala-se em produto (regra 10) e INVALIDA o runtime:
+    // sem o marcador de versão, a próxima execução revalida os módulos e
+    // repara sozinha — zero ação manual do usuário.
+    if (/Cannot find module|MODULE_NOT_FOUND/i.test(serverStderrTail)) {
+      const gap = /Cannot find module '([^']+)'/i.exec(serverStderrTail)?.[1];
+      appendInstallLog(runtimeDir(home), `boot falhou por módulo ausente (${gap ?? 'desconhecido'}) — runtime invalidado para reparo automático`);
+      console.error(
+        'O ambiente local está corrompido. O sistema tentará reinstalar automaticamente na próxima execução.'
+      );
+      try {
+        fs.rmSync(path.join(runtimeDir(home), '.version'), { force: true });
+      } catch {
+        /* marcador ausente: nada a invalidar */
+      }
+    }
     clearPidLock(home);
     process.exit(code ?? (signal ? 1 : 0));
   });
